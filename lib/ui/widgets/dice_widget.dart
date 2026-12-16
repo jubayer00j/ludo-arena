@@ -4,27 +4,29 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/arena_theme.dart';
 
-/// Animated navy-and-gold die with crisp pips, roll tumble/bounce animation,
-/// tap-to-roll aura, and consecutive-6 streak indicator.
+/// Per-player animated die rendered inside each player's corner dock.
+///
+/// Only the active player's die glows, pulses, and accepts taps; inactive
+/// players' dice sit calmly dimmed showing their last roll.
 class ArenaDiceWidget extends StatefulWidget {
   const ArenaDiceWidget({
     super.key,
     required this.value,
     required this.accentColor,
+    required this.isActiveTurn,
     required this.canRoll,
     required this.isRolling,
-    required this.consecutiveSixes,
     required this.onRoll,
-    this.rollLabel = 'ROLL',
+    this.size = 46.0,
   });
 
   final int value;
   final Color accentColor;
+  final bool isActiveTurn;
   final bool canRoll;
   final bool isRolling;
-  final int consecutiveSixes;
   final VoidCallback onRoll;
-  final String rollLabel;
+  final double size;
 
   @override
   State<ArenaDiceWidget> createState() => _ArenaDiceWidgetState();
@@ -34,7 +36,7 @@ class _ArenaDiceWidgetState extends State<ArenaDiceWidget>
     with TickerProviderStateMixin {
   late final AnimationController _rollController;
   late final AnimationController _pulseController;
-  int _displayFace = 1;
+  int _displayFace = 6;
   final _visualRng = math.Random();
 
   @override
@@ -43,9 +45,9 @@ class _ArenaDiceWidgetState extends State<ArenaDiceWidget>
     _displayFace = widget.value.clamp(1, 6);
     _rollController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 390),
     )..addListener(() {
-        if (widget.isRolling && _rollController.value < 0.85) {
+        if (widget.isRolling && _rollController.value < 0.86) {
           final next = _visualRng.nextInt(6) + 1;
           if (next != _displayFace) {
             setState(() => _displayFace = next);
@@ -55,7 +57,7 @@ class _ArenaDiceWidgetState extends State<ArenaDiceWidget>
 
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 750),
     )..repeat(reverse: true);
   }
 
@@ -79,113 +81,81 @@ class _ArenaDiceWidgetState extends State<ArenaDiceWidget>
   @override
   Widget build(BuildContext context) {
     final face = widget.isRolling ? _displayFace : widget.value.clamp(1, 6);
+    final tappable = widget.isActiveTurn && widget.canRoll && !widget.isRolling;
 
     return GestureDetector(
-      onTap: widget.canRoll && !widget.isRolling ? widget.onRoll : null,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_rollController, _pulseController]),
-        builder: (context, child) {
-          final rollT = _rollController.value;
-          final angle = widget.isRolling
-              ? math.sin(rollT * math.pi * 4) * 0.34
-              : 0.0;
-          final bounceScale = widget.isRolling
-              ? 1.0 + math.sin(rollT * math.pi) * 0.16
-              : (widget.canRoll
-                  ? 1.0 + _pulseController.value * 0.05
-                  : 0.96);
-          final glowAlpha = widget.canRoll
-              ? 0.28 + _pulseController.value * 0.34
-              : 0.10;
+      onTap: tappable ? widget.onRoll : null,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 200),
+        opacity: widget.isActiveTurn ? 1.0 : 0.42,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_rollController, _pulseController]),
+          builder: (context, _) {
+            final rollT = _rollController.value;
+            final angle = widget.isRolling
+                ? math.sin(rollT * math.pi * 5) * 0.42
+                : 0.0;
+            final scale = widget.isRolling
+                ? 1.0 + math.sin(rollT * math.pi) * 0.22
+                : (tappable
+                    ? 1.0 + _pulseController.value * 0.08
+                    : 0.96);
+            final glow = tappable
+                ? 0.38 + _pulseController.value * 0.45
+                : (widget.isActiveTurn ? 0.22 : 0.0);
 
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Transform.scale(
-                scale: bounceScale,
-                child: Transform.rotate(
-                  angle: angle,
-                  child: Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          ArenaColors.ivory,
-                          Color(0xFFE7DEC9),
-                        ],
-                      ),
-                      border: Border.all(
-                        color: widget.canRoll
-                            ? ArenaColors.goldLight
-                            : ArenaColors.goldDark,
-                        width: widget.canRoll ? 2.8 : 2.0,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: widget.accentColor.withValues(alpha: glowAlpha),
-                          blurRadius: widget.canRoll ? 18 : 8,
-                          spreadRadius: widget.canRoll ? 2 : 0,
-                        ),
-                        const BoxShadow(
-                          color: Color(0x80040A14),
-                          blurRadius: 10,
-                          offset: Offset(0, 5),
-                        ),
+            return Transform.scale(
+              scale: scale,
+              child: Transform.rotate(
+                angle: angle,
+                child: Container(
+                  width: widget.size,
+                  height: widget.size,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(widget.size * 0.24),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFEBE4D4),
                       ],
                     ),
-                    child: CustomPaint(
-                      painter: _DiceFacePainter(
-                        value: face,
-                        pipColor: face == 6
-                            ? ArenaColors.red
-                            : ArenaColors.navyDeep,
+                    border: Border.all(
+                      color: tappable
+                          ? ArenaColors.goldLight
+                          : (widget.isActiveTurn
+                              ? ArenaColors.gold
+                              : ArenaColors.goldDark),
+                      width: tappable ? 2.4 : 1.6,
+                    ),
+                    boxShadow: [
+                      if (glow > 0)
+                        BoxShadow(
+                          color: ArenaColors.gold.withValues(alpha: glow),
+                          blurRadius: tappable ? 16 : 8,
+                          spreadRadius: tappable ? 2 : 0,
+                        ),
+                      const BoxShadow(
+                        color: Color(0x88040A14),
+                        blurRadius: 6,
+                        offset: Offset(0, 3),
                       ),
+                    ],
+                  ),
+                  child: CustomPaint(
+                    painter: _DiceFacePainter(
+                      value: face,
+                      pipColor: face == 6
+                          ? ArenaColors.red
+                          : ArenaColors.navyDeep,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 5),
-              if (widget.consecutiveSixes > 0)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: List.generate(3, (i) {
-                    final filled = i < widget.consecutiveSixes;
-                    return Container(
-                      width: 7,
-                      height: 7,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: filled
-                            ? (widget.consecutiveSixes >= 2
-                                ? ArenaColors.danger
-                                : ArenaColors.gold)
-                            : ArenaColors.navyElevated,
-                        border: Border.all(
-                          color: ArenaColors.gold.withValues(alpha: 0.5),
-                          width: 0.8,
-                        ),
-                      ),
-                    );
-                  }),
-                )
-              else
-                Text(
-                  widget.canRoll ? widget.rollLabel : '',
-                  style: TextStyle(
-                    color: ArenaColors.goldLight,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -227,7 +197,7 @@ class _DiceFacePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = pipColor;
-    final radius = size.width * 0.095;
+    final radius = size.width * 0.105;
     final points = _pips[value] ?? _pips[1]!;
 
     for (final pt in points) {

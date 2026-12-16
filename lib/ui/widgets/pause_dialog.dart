@@ -6,8 +6,8 @@ import '../../theme/arena_theme.dart';
 
 enum PauseAction { resume, restart, quit }
 
-/// In-match pause modal allowing instant toggle of sound/vibration/language,
-/// restart, or returning to Home without losing match progress.
+/// In-match pause modal allowing live adjustment of SFX & Music volumes,
+/// vibration, language, restart, or returning to Home.
 class PauseDialog extends StatelessWidget {
   const PauseDialog({super.key, required this.settings});
 
@@ -25,31 +25,30 @@ class PauseDialog extends StatelessWidget {
             borderRadius: BorderRadius.circular(22),
             side: const BorderSide(color: ArenaColors.gold, width: 1.5),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Icon(
                   Icons.pause_circle_filled_rounded,
                   color: ArenaColors.gold,
-                  size: 42,
+                  size: 40,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   s.paused,
                   style: const TextStyle(
                     color: ArenaColors.goldLight,
-                    fontSize: 22,
+                    fontSize: 21,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 16),
-                // Quick inline settings toggles.
+                const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
+                    horizontal: 12,
+                    vertical: 8,
                   ),
                   decoration: BoxDecoration(
                     color: ArenaColors.navyBg,
@@ -57,32 +56,24 @@ class PauseDialog extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.volume_up_rounded,
-                                color: ArenaColors.gold,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                s.soundEffects,
-                                style: const TextStyle(
-                                  color: ArenaColors.textPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Switch(
-                            value: settings.soundEnabled,
-                            onChanged: settings.setSoundEnabled,
-                          ),
-                        ],
+                      _CompactVolumeControl(
+                        icon: Icons.volume_up_rounded,
+                        label: s.soundEffects,
+                        enabled: settings.soundEnabled,
+                        volume: settings.sfxVolume,
+                        onToggle: settings.setSoundEnabled,
+                        onVolumeChanged: settings.setSfxVolume,
                       ),
+                      const Divider(height: 10),
+                      _CompactVolumeControl(
+                        icon: Icons.music_note_rounded,
+                        label: s.backgroundMusic,
+                        enabled: settings.musicEnabled,
+                        volume: settings.musicVolume,
+                        onToggle: settings.setMusicEnabled,
+                        onVolumeChanged: settings.setMusicVolume,
+                      ),
+                      const Divider(height: 10),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -91,13 +82,14 @@ class PauseDialog extends StatelessWidget {
                               const Icon(
                                 Icons.vibration_rounded,
                                 color: ArenaColors.gold,
-                                size: 20,
+                                size: 19,
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               Text(
                                 s.vibration,
                                 style: const TextStyle(
                                   color: ArenaColors.textPrimary,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -109,7 +101,7 @@ class PauseDialog extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -118,13 +110,14 @@ class PauseDialog extends StatelessWidget {
                               const Icon(
                                 Icons.translate_rounded,
                                 color: ArenaColors.gold,
-                                size: 20,
+                                size: 19,
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               Text(
                                 s.language,
                                 style: const TextStyle(
                                   color: ArenaColors.textPrimary,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -150,11 +143,15 @@ class PauseDialog extends StatelessWidget {
                             segments: const [
                               ButtonSegment(
                                 value: AppLanguage.en,
-                                label: Text('EN', style: TextStyle(fontSize: 12)),
+                                label:
+                                    Text('EN', style: TextStyle(fontSize: 12)),
                               ),
                               ButtonSegment(
                                 value: AppLanguage.bn,
-                                label: Text('বাংলা', style: TextStyle(fontSize: 12)),
+                                label: Text(
+                                  'বাংলা',
+                                  style: TextStyle(fontSize: 12),
+                                ),
                               ),
                             ],
                             selected: {settings.language},
@@ -163,20 +160,20 @@ class PauseDialog extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: () => Navigator.of(context).pop(PauseAction.resume),
+                    onPressed: () =>
+                        Navigator.of(context).pop(PauseAction.resume),
                     icon: const Icon(Icons.play_arrow_rounded),
                     label: Text(s.resume),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -186,7 +183,7 @@ class PauseDialog extends StatelessWidget {
                     label: Text(s.restart),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 TextButton.icon(
                   onPressed: () => Navigator.of(context).pop(PauseAction.quit),
                   icon: const Icon(
@@ -204,6 +201,72 @@ class PauseDialog extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _CompactVolumeControl extends StatelessWidget {
+  const _CompactVolumeControl({
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.volume,
+    required this.onToggle,
+    required this.onVolumeChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final double volume;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<double> onVolumeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Icon(icon, color: ArenaColors.gold, size: 19),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ArenaColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Switch(value: enabled, onChanged: onToggle),
+          ],
+        ),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+          ),
+          child: Slider(
+            value: enabled ? volume : 0.0,
+            activeColor: ArenaColors.gold,
+            inactiveColor: ArenaColors.navyElevated,
+            onChanged: onVolumeChanged,
+          ),
+        ),
+      ],
     );
   }
 }

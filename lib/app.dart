@@ -7,7 +7,8 @@ import 'theme/arena_theme.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/splash_screen.dart';
 
-/// Root widget for Ludo Arena managing theme, settings, audio, and splash->home transition.
+/// Root widget for Ludo Arena managing theme, settings, audio lifecycle,
+/// background music loop, and splash-to-home transition.
 class LudoArenaApp extends StatefulWidget {
   const LudoArenaApp({
     super.key,
@@ -15,24 +16,49 @@ class LudoArenaApp extends StatefulWidget {
     required this.sound,
     required this.haptics,
     this.skipSplash = false,
+    this.startMusic = true,
   });
 
   final SettingsController settings;
   final SoundService sound;
   final HapticsService haptics;
   final bool skipSplash;
+  final bool startMusic;
 
   @override
   State<LudoArenaApp> createState() => _LudoArenaAppState();
 }
 
-class _LudoArenaAppState extends State<LudoArenaApp> {
+class _LudoArenaAppState extends State<LudoArenaApp>
+    with WidgetsBindingObserver {
   late bool _showSplash;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _showSplash = !widget.skipSplash;
+    if (widget.startMusic) {
+      widget.sound.syncBackgroundMusic();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!widget.startMusic) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      widget.sound.onAppPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      widget.sound.onAppResumed();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override

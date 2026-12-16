@@ -82,6 +82,7 @@ class MatchConfig {
           name: i == 0 ? humanName : botNames[(i - 1) % botNames.length],
           type: i == 0 ? PlayerType.human : botDifficulty,
           color: color,
+          avatar: ArenaAvatars.forSeat(i, isBot: i != 0),
         ),
       );
     }
@@ -115,6 +116,7 @@ class MatchConfig {
           name: name,
           type: PlayerType.human,
           color: color,
+          avatar: ArenaAvatars.forSeat(i),
         ),
       );
     }

@@ -11,6 +11,38 @@ enum PlayerType {
   bool get isHuman => this == PlayerType.human;
 }
 
+/// Curated offline avatar character/emoji palette selectable in Match Setup.
+class ArenaAvatars {
+  const ArenaAvatars._();
+
+  static const List<String> all = [
+    '👑',
+    '🦁',
+    '🐯',
+    '🦅',
+    '🐉',
+    '🦊',
+    '🐺',
+    '⚔️',
+    '🛡️',
+    '🎯',
+    '🔥',
+    '⚡',
+    '🌟',
+    '💎',
+    '🤖',
+    '🎭',
+  ];
+
+  static const List<String> defaultBySeat = ['👑', '🤖', '🦁', '🦊'];
+  static const List<String> botDefaults = ['🤖', '⚔️', '🦅', '🐉'];
+
+  static String forSeat(int index, {bool isBot = false}) {
+    final list = isBot ? botDefaults : defaultBySeat;
+    return list[index % list.length];
+  }
+}
+
 /// Configuration of a participant in a match.
 class PlayerConfig {
   const PlayerConfig({
@@ -19,6 +51,7 @@ class PlayerConfig {
     required this.name,
     required this.type,
     required this.color,
+    this.avatar = '👑',
   });
 
   final String id;
@@ -26,6 +59,7 @@ class PlayerConfig {
   final String name;
   final PlayerType type;
   final PlayerColorPalette color;
+  final String avatar;
 
   bool get isBot => type.isBot;
   bool get isHuman => type.isHuman;
@@ -36,6 +70,7 @@ class PlayerConfig {
     String? name,
     PlayerType? type,
     PlayerColorPalette? color,
+    String? avatar,
   }) {
     return PlayerConfig(
       id: id ?? this.id,
@@ -43,6 +78,7 @@ class PlayerConfig {
       name: name ?? this.name,
       type: type ?? this.type,
       color: color ?? this.color,
+      avatar: avatar ?? this.avatar,
     );
   }
 }

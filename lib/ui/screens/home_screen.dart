@@ -6,6 +6,7 @@ import '../../services/haptics_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/sound_service.dart';
 import '../../theme/arena_theme.dart';
+import '../widgets/arena_background.dart';
 import 'mode_select_screen.dart';
 import 'settings_screen.dart';
 
@@ -55,18 +56,7 @@ class HomeScreen extends StatelessWidget {
         final s = settings.strings;
 
         return Scaffold(
-          body: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  ArenaColors.navyDeep,
-                  ArenaColors.navyBg,
-                  Color(0xFF0A192E),
-                ],
-              ),
-            ),
+          body: ArenaBackground(
             child: SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),

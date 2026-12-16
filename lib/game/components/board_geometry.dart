@@ -46,39 +46,38 @@ class BoardGeometry {
     );
   }
 
-  /// Computes a neat cluster offset when multiple tokens occupy the same cell.
+  /// Arranges multiple tokens sharing a cell cleanly side-by-side so none overlap invisibly.
   Vector2 stackOffset(int indexInStack, int stackCount) {
     if (stackCount <= 1) return Vector2.zero();
-    final spread = cellSize * (stackCount == 2 ? 0.21 : 0.23);
     if (stackCount == 2) {
-      return indexInStack == 0
-          ? Vector2(-spread, -spread * 0.35)
-          : Vector2(spread, spread * 0.35);
+      final dx = cellSize * 0.23;
+      return indexInStack == 0 ? Vector2(-dx, 0) : Vector2(dx, 0);
     }
     if (stackCount == 3) {
-      const pts = [
-        Offset(0, -1),
-        Offset(-0.95, 0.7),
-        Offset(0.95, 0.7),
-      ];
-      final p = pts[indexInStack % 3];
-      return Vector2(p.dx * spread, p.dy * spread);
+      final dx = cellSize * 0.28;
+      final dy = cellSize * 0.14;
+      return switch (indexInStack % 3) {
+        0 => Vector2(-dx, dy * 0.5),
+        1 => Vector2(0, -dy),
+        _ => Vector2(dx, dy * 0.5),
+      };
     }
-    // 4 or more tokens arranged in a 2x2 cluster.
-    const pts = [
-      Offset(-0.9, -0.9),
-      Offset(0.9, -0.9),
-      Offset(-0.9, 0.9),
-      Offset(0.9, 0.9),
-    ];
-    final p = pts[indexInStack % 4];
-    return Vector2(p.dx * spread, p.dy * spread);
+    // 4+ tokens arranged in a crisp 2x2 side-by-side grid inside the cell.
+    final dx = cellSize * 0.23;
+    final dy = cellSize * 0.20;
+    return switch (indexInStack % 4) {
+      0 => Vector2(-dx, -dy),
+      1 => Vector2(dx, -dy),
+      2 => Vector2(-dx, dy),
+      _ => Vector2(dx, dy),
+    };
   }
 
-  /// Scale factor applied to tokens sharing a cell so all remain readable.
+  /// Scale factor applied to tokens sharing a cell so all pin heads stay clearly visible.
   double stackScale(int stackCount) {
     if (stackCount <= 1) return 1.0;
-    if (stackCount == 2) return 0.80;
-    return 0.70;
+    if (stackCount == 2) return 0.74;
+    if (stackCount == 3) return 0.64;
+    return 0.58;
   }
 }

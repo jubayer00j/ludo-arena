@@ -8,8 +8,9 @@ import '../../theme/arena_theme.dart';
 import 'game_screen.dart';
 import 'home_screen.dart';
 
-/// Match configuration screen supporting Vs AI Bots, Pass & Play (2-4 humans),
-/// Quick Mode, AI difficulty (Easy/Medium/Hard), and per-seat Human/Bot customization.
+/// Match configuration screen with Classic/Quick rules, 2–4 player selector,
+/// Easy/Medium/Hard AI difficulty, and tappable player rows for editing name
+/// & avatar (persisted between sessions).
 class ModeSelectScreen extends StatefulWidget {
   const ModeSelectScreen({
     super.key,
@@ -33,7 +34,8 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
   int _playerCount = 4;
   PlayerType _botDifficulty = PlayerType.botMedium;
   late List<bool> _seatIsHuman;
-  late List<TextEditingController> _nameControllers;
+  late List<String> _seatNames;
+  late List<String> _seatAvatars;
 
   static const _botNames = ['Ares', 'Athena', 'Leonidas', 'Orion'];
 
@@ -45,31 +47,26 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
         ? GameModeType.quick
         : GameModeType.classic;
 
-    if (widget.preset == ModePreset.passAndPlay) {
-      _playerCount = 4;
-      _seatIsHuman = [true, true, true, true];
-      _nameControllers = List.generate(
-        4,
-        (i) => TextEditingController(text: s.playerDefaultName(i + 1)),
-      );
-    } else {
-      _playerCount = 4;
-      _seatIsHuman = [true, false, false, false];
-      _nameControllers = [
-        TextEditingController(text: s.youDefaultName),
-        TextEditingController(text: _botNames[0]),
-        TextEditingController(text: _botNames[1]),
-        TextEditingController(text: _botNames[2]),
-      ];
-    }
-  }
+    final isPassAndPlay = widget.preset == ModePreset.passAndPlay;
+    _playerCount = 4;
+    _seatIsHuman = isPassAndPlay
+        ? [true, true, true, true]
+        : [true, false, false, false];
 
-  @override
-  void dispose() {
-    for (final c in _nameControllers) {
-      c.dispose();
-    }
-    super.dispose();
+    _seatNames = List<String>.generate(4, (i) {
+      final saved = widget.settings.savedSeatName(i);
+      if (saved != null && saved.isNotEmpty) return saved;
+      if (_seatIsHuman[i]) {
+        return i == 0 && !isPassAndPlay
+            ? s.youDefaultName
+            : s.playerDefaultName(i + 1);
+      }
+      return _botNames[(i - 1).clamp(0, _botNames.length - 1)];
+    });
+
+    _seatAvatars = List<String>.generate(4, (i) {
+      return widget.settings.savedSeatAvatar(i, isBot: !_seatIsHuman[i]);
+    });
   }
 
   bool get _hasAnyBot {
@@ -81,23 +78,57 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
 
   void _toggleSeatType(int index) {
     widget.haptics.tap();
+    widget.sound.playTap();
     final s = widget.settings.strings;
     setState(() {
       final nowHuman = !_seatIsHuman[index];
       _seatIsHuman[index] = nowHuman;
       if (nowHuman) {
-        if (_botNames.contains(_nameControllers[index].text.trim())) {
-          _nameControllers[index].text =
-              index == 0 ? s.youDefaultName : s.playerDefaultName(index + 1);
+        if (_botNames.contains(_seatNames[index])) {
+          _seatNames[index] = widget.settings.savedSeatName(index) ??
+              (index == 0 ? s.youDefaultName : s.playerDefaultName(index + 1));
         }
       } else {
-        if (_nameControllers[index].text.trim().isEmpty ||
-            _nameControllers[index].text == s.playerDefaultName(index + 1) ||
-            _nameControllers[index].text == s.youDefaultName) {
-          _nameControllers[index].text = _botNames[index % _botNames.length];
+        if (_seatNames[index] == s.playerDefaultName(index + 1) ||
+            _seatNames[index] == s.youDefaultName) {
+          _seatNames[index] = _botNames[index % _botNames.length];
         }
       }
     });
+  }
+
+  Future<void> _editPlayerProfile(
+    int index,
+    PlayerColorPalette color,
+  ) async {
+    widget.haptics.tap();
+    widget.sound.playTap();
+    final result = await showModalBottomSheet<({String name, String avatar})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _EditPlayerSheet(
+        initialName: _seatNames[index],
+        initialAvatar: _seatAvatars[index],
+        color: color,
+        settings: widget.settings,
+        haptics: widget.haptics,
+      ),
+    );
+
+    if (result != null && mounted) {
+      final cleanName = result.name.trim();
+      final finalName = cleanName.isEmpty ? _seatNames[index] : cleanName;
+      setState(() {
+        _seatNames[index] = finalName;
+        _seatAvatars[index] = result.avatar;
+      });
+      await widget.settings.saveSeatProfile(
+        index,
+        name: finalName,
+        avatar: result.avatar,
+      );
+    }
   }
 
   void _startMatch() {
@@ -111,7 +142,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
     for (var i = 0; i < slotIndices.length; i++) {
       final slotIdx = slotIndices[i];
       final isHuman = _seatIsHuman[i];
-      final rawName = _nameControllers[i].text.trim();
+      final rawName = _seatNames[i].trim();
       final fallbackName = isHuman
           ? (i == 0 ? s.youDefaultName : s.playerDefaultName(i + 1))
           : _botNames[i % _botNames.length];
@@ -123,6 +154,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
           name: rawName.isEmpty ? fallbackName : rawName,
           type: isHuman ? PlayerType.human : _botDifficulty,
           color: board.slot(slotIdx).color,
+          avatar: _seatAvatars[i],
         ),
       );
     }
@@ -168,7 +200,6 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                     children: [
-                      // 1) Ruleset selector: Classic vs Quick.
                       _SectionTitle(s.ruleset),
                       const SizedBox(height: 8),
                       Row(
@@ -181,6 +212,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                               selected: _modeType == GameModeType.classic,
                               onTap: () {
                                 widget.haptics.tap();
+                                widget.sound.playTap();
                                 setState(
                                   () => _modeType = GameModeType.classic,
                                 );
@@ -196,6 +228,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                               selected: _modeType == GameModeType.quick,
                               onTap: () {
                                 widget.haptics.tap();
+                                widget.sound.playTap();
                                 setState(() => _modeType = GameModeType.quick);
                               },
                             ),
@@ -205,7 +238,6 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
 
                       const SizedBox(height: 18),
 
-                      // 2) Player count selector (2 / 3 / 4).
                       _SectionTitle(s.playersCount),
                       const SizedBox(height: 8),
                       Row(
@@ -219,6 +251,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                                 borderRadius: BorderRadius.circular(14),
                                 onTap: () {
                                   widget.haptics.tap();
+                                  widget.sound.playTap();
                                   setState(() => _playerCount = count);
                                 },
                                 child: Container(
@@ -254,7 +287,6 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                         }).toList(),
                       ),
 
-                      // 3) AI Difficulty (visible whenever at least 1 seat is a bot).
                       if (_hasAnyBot) ...[
                         const SizedBox(height: 18),
                         _SectionTitle(s.aiDifficulty),
@@ -274,6 +306,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                                   borderRadius: BorderRadius.circular(14),
                                   onTap: () {
                                     widget.haptics.tap();
+                                    widget.sound.playTap();
                                     setState(() => _botDifficulty = entry.$1);
                                   },
                                   child: Container(
@@ -313,115 +346,133 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
 
                       const SizedBox(height: 18),
 
-                      // 4) Per-seat configuration (Color, Name, Human/Bot toggle).
                       _SectionTitle(s.seats),
                       const SizedBox(height: 8),
                       ...List.generate(_playerCount, (i) {
                         final slotColor = board.slot(activeSlots[i]).color;
                         final isHuman = _seatIsHuman[i];
 
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: ArenaColors.navySurface,
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: Color(slotColor.primaryHex)
-                                  .withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(
-                                    center: const Alignment(-0.3, -0.3),
-                                    colors: [
-                                      Color(slotColor.lightHex),
-                                      Color(slotColor.primaryHex),
-                                      Color(slotColor.darkHex),
-                                    ],
-                                  ),
-                                  border: Border.all(
-                                    color: ArenaColors.gold,
-                                    width: 1.5,
-                                  ),
+                            onTap: () => _editPlayerProfile(i, slotColor),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ArenaColors.navySurface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: Color(slotColor.primaryHex)
+                                      .withValues(alpha: 0.50),
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: TextField(
-                                  controller: _nameControllers[i],
-                                  maxLength: 14,
-                                  style: const TextStyle(
-                                    color: ArenaColors.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                  ),
-                                  decoration: const InputDecoration(
-                                    counterText: '',
-                                    border: InputBorder.none,
-                                    isDense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(20),
-                                onTap: () => _toggleSeatType(i),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isHuman
-                                        ? ArenaColors.gold
-                                            .withValues(alpha: 0.18)
-                                        : ArenaColors.navyElevated,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: isHuman
-                                          ? ArenaColors.gold
-                                          : ArenaColors.navyBorder,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: RadialGradient(
+                                        center: const Alignment(-0.3, -0.3),
+                                        colors: [
+                                          Color(slotColor.lightHex),
+                                          Color(slotColor.primaryHex),
+                                          Color(slotColor.darkHex),
+                                        ],
+                                      ),
+                                      border: Border.all(
+                                        color: ArenaColors.gold,
+                                        width: 1.6,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      _seatAvatars[i],
+                                      style: const TextStyle(fontSize: 19),
                                     ),
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        isHuman
-                                            ? Icons.person_rounded
-                                            : Icons.smart_toy_rounded,
-                                        size: 15,
-                                        color: isHuman
-                                            ? ArenaColors.goldLight
-                                            : ArenaColors.textMuted,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            _seatNames[i],
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: ArenaColors.textPrimary,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Icon(
+                                          Icons.edit_rounded,
+                                          size: 14,
+                                          color: ArenaColors.gold
+                                              .withValues(alpha: 0.75),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () => _toggleSeatType(i),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
                                       ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        isHuman ? s.human : s.bot,
-                                        style: TextStyle(
+                                      decoration: BoxDecoration(
+                                        color: isHuman
+                                            ? ArenaColors.gold
+                                                .withValues(alpha: 0.18)
+                                            : ArenaColors.navyElevated,
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(
                                           color: isHuman
-                                              ? ArenaColors.goldLight
-                                              : ArenaColors.textPrimary,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
+                                              ? ArenaColors.gold
+                                              : ArenaColors.navyBorder,
                                         ),
                                       ),
-                                    ],
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            isHuman
+                                                ? Icons.person_rounded
+                                                : Icons.smart_toy_rounded,
+                                            size: 15,
+                                            color: isHuman
+                                                ? ArenaColors.goldLight
+                                                : ArenaColors.textMuted,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            isHuman ? s.human : s.bot,
+                                            style: TextStyle(
+                                              color: isHuman
+                                                  ? ArenaColors.goldLight
+                                                  : ArenaColors.textPrimary,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         );
                       }),
@@ -429,7 +480,6 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                   ),
                 ),
 
-                // Start Match CTA.
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
                   child: SizedBox(
@@ -531,6 +581,217 @@ class _ChoiceTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditPlayerSheet extends StatefulWidget {
+  const _EditPlayerSheet({
+    required this.initialName,
+    required this.initialAvatar,
+    required this.color,
+    required this.settings,
+    required this.haptics,
+  });
+
+  final String initialName;
+  final String initialAvatar;
+  final PlayerColorPalette color;
+  final SettingsController settings;
+  final HapticsService haptics;
+
+  @override
+  State<_EditPlayerSheet> createState() => _EditPlayerSheetState();
+}
+
+class _EditPlayerSheetState extends State<_EditPlayerSheet> {
+  late final TextEditingController _nameCtrl;
+  late String _selectedAvatar;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initialName);
+    _selectedAvatar = widget.initialAvatar;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings.strings;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + bottomInset),
+      decoration: const BoxDecoration(
+        color: ArenaColors.navyBg,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(
+          top: BorderSide(color: ArenaColors.gold, width: 1.5),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: ArenaColors.gold.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          Color(widget.color.lightHex),
+                          Color(widget.color.primaryHex),
+                          Color(widget.color.darkHex),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: ArenaColors.goldLight,
+                        width: 2.0,
+                      ),
+                    ),
+                    child: Text(
+                      _selectedAvatar,
+                      style: const TextStyle(fontSize: 22),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    s.editPlayer,
+                    style: const TextStyle(
+                      color: ArenaColors.goldLight,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _nameCtrl,
+                maxLength: 14,
+                textCapitalization: TextCapitalization.words,
+                style: const TextStyle(
+                  color: ArenaColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+                decoration: InputDecoration(
+                  labelText: s.playerNameLabel,
+                  labelStyle: const TextStyle(color: ArenaColors.textMuted),
+                  counterText: '',
+                  filled: true,
+                  fillColor: ArenaColors.navySurface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(
+                      color: ArenaColors.gold.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(
+                      color: ArenaColors.gold.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: ArenaColors.gold,
+                      width: 1.6,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                s.pickAvatar.toUpperCase(),
+                style: const TextStyle(
+                  color: ArenaColors.gold,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: ArenaAvatars.all.map((av) {
+                  final isPicked = av == _selectedAvatar;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      widget.haptics.tap();
+                      setState(() => _selectedAvatar = av);
+                    },
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isPicked
+                            ? ArenaColors.gold.withValues(alpha: 0.25)
+                            : ArenaColors.navySurface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isPicked
+                              ? ArenaColors.goldLight
+                              : ArenaColors.navyBorder,
+                          width: isPicked ? 1.8 : 1.0,
+                        ),
+                      ),
+                      child: Text(av, style: const TextStyle(fontSize: 21)),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: Text(s.cancel),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(context).pop(
+                        (name: _nameCtrl.text, avatar: _selectedAvatar),
+                      ),
+                      child: Text(s.save),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

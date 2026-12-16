@@ -30,9 +30,12 @@ A fast, fair, ad-free Android Ludo game built with **Flutter + Flame**, crafted 
 - **Live Dice History & Fairness Panel**: Accessible at any moment during a match or on the victory podium, displaying the RNG algorithm badge, real-time 1–6 roll distribution histogram vs. expected 16.7%, and full chronological roll log.
 
 ### Design, Audio & Accessibility
-- **Navy & Gold Aesthetic**: Palette sampled directly from `assets/logo.png`, used across adaptive Android icons, native splash screen, Flame board, and UI.
+- **Ludo-King-Grade Layout, Navy & Gold Identity**: Full-width bright 15×15 board with patterned corner yards, colored home-entry arrows, last-move highlights, and path-preview dots over a patterned navy-gold arena backdrop sampled from `assets/logo.png`.
+- **Per-Player Corner Dice & Avatars**: Each corner hosts its own Player Avatar, Name, progress pips, and dedicated Dice that glows and pulses only on that player's turn. Tap any player row in Match Setup to customize name & avatar (persisted between sessions).
+- **Map-Pin Tokens (Guti)**: 3D glossy map-pin tokens with white rim, pointed tail, gentle bounce halo when movable, side-by-side multi-token cell arrangement, cell-by-cell hop arcs, and spinning capture return flights.
+- **In-Game Quick Chat & Bot Reactions**: Send localized quick phrases and funny emojis that pop up as speech bubbles above your avatar; bots react with emojis on captures, getting captured, and finishing tokens.
+- **Studio Offline SFX & Music Loop**: Multi-layered wooden dice rattle, per-hop board ticks, capture punch, home chime, victory fanfare, chat pop, and a seamless ambient background music loop — with independent **SFX** and **Music** volume sliders in Settings and Pause.
 - **Bilingual Offline Localization**: Instant switching between **English** and **বাংলা (Bangla)**.
-- **Settings**: Sound effects (lightweight bundled offline WAV SFX), vibration haptics, and language persisted via `SharedPreferences`.
 - **Performance First**: Procedural vector Canvas rendering via Flame, low-memory audio pool, R8 code/resource shrinking, zero ads, and 100% offline play — tuned for 2GB RAM Android devices.
 
 ---
