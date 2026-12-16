@@ -1,3 +1,4 @@
+export 'ai/ludo_ai.dart';
 export 'ludo_engine.dart';
 export 'models/board_config.dart';
 export 'models/dice.dart';

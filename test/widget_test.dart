@@ -1,30 +1,70 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:ludo_arena/main.dart';
+import 'package:ludo_arena/app.dart';
+import 'package:ludo_arena/l10n/app_strings.dart';
+import 'package:ludo_arena/services/haptics_service.dart';
+import 'package:ludo_arena/services/settings_service.dart';
+import 'package:ludo_arena/services/sound_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('Home screen displays all modes and switches English/Bangla live',
+      (tester) async {
+    final settings = SettingsController();
+    final sound = SoundService(settings);
+    final haptics = HapticsService(settings);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    await tester.pumpWidget(
+      LudoArenaApp(
+        settings: settings,
+        sound: sound,
+        haptics: haptics,
+        skipSplash: true,
+      ),
+    );
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('LUDO ARENA'), findsOneWidget);
+    expect(find.text('Play vs AI Bots'), findsOneWidget);
+    expect(find.text('Pass & Play'), findsOneWidget);
+    expect(find.text('Quick Mode'), findsOneWidget);
+
+    // Switch language to Bangla via SettingsController.
+    await settings.setLanguage(AppLanguage.bn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('লুডো অ্যারেনা'), findsOneWidget);
+    expect(find.text('বটদের সাথে খেলুন'), findsOneWidget);
+    expect(find.text('পাস অ্যান্ড প্লে'), findsOneWidget);
+    expect(find.text('কুইক মোড'), findsOneWidget);
+  });
+
+  testWidgets('Opening Play vs AI Bots navigates to Mode Select screen',
+      (tester) async {
+    final settings = SettingsController();
+    final sound = SoundService(settings);
+    final haptics = HapticsService(settings);
+
+    await tester.pumpWidget(
+      LudoArenaApp(
+        settings: settings,
+        sound: sound,
+        haptics: haptics,
+        skipSplash: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Play vs AI Bots'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Match Setup'), findsOneWidget);
+    expect(find.text('START MATCH'), findsOneWidget);
+    expect(find.text('Easy'), findsOneWidget);
+    expect(find.text('Medium'), findsOneWidget);
+    expect(find.text('Hard'), findsOneWidget);
   });
 }
