@@ -5,12 +5,16 @@ import '../../services/haptics_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/sound_service.dart';
 import '../../theme/arena_theme.dart';
+import '../widgets/arena_background.dart';
+import '../widgets/arena_route.dart';
+import '../widgets/arena_widgets.dart';
 import 'game_screen.dart';
 import 'home_screen.dart';
+import 'snakes_game_screen.dart';
 
-/// Match configuration screen with Classic/Quick rules, 2–4 player selector,
-/// Easy/Medium/Hard AI difficulty, and tappable player rows for editing name
-/// & avatar (persisted between sessions).
+/// Match configuration screen for Ludo (Classic / Quick / Team 2v2) and
+/// Snakes & Ladders (10x10). Bots always play at maximum strength — no
+/// difficulty tiers to fiddle with.
 class ModeSelectScreen extends StatefulWidget {
   const ModeSelectScreen({
     super.key,
@@ -32,20 +36,24 @@ class ModeSelectScreen extends StatefulWidget {
 class _ModeSelectScreenState extends State<ModeSelectScreen> {
   late GameModeType _modeType;
   int _playerCount = 4;
-  PlayerType _botDifficulty = PlayerType.botMedium;
   late List<bool> _seatIsHuman;
   late List<String> _seatNames;
   late List<String> _seatAvatars;
 
   static const _botNames = ['Ares', 'Athena', 'Leonidas', 'Orion'];
 
+  bool get _isSnakes => widget.preset == ModePreset.snakesAndLadders;
+  bool get _isTeam2v2 => !_isSnakes && _modeType == GameModeType.team2v2;
+
   @override
   void initState() {
     super.initState();
     final s = widget.settings.strings;
-    _modeType = widget.preset == ModePreset.quickMode
-        ? GameModeType.quick
-        : GameModeType.classic;
+    _modeType = switch (widget.preset) {
+      ModePreset.quickMode => GameModeType.quick,
+      ModePreset.team2v2 => GameModeType.team2v2,
+      _ => GameModeType.classic,
+    };
 
     final isPassAndPlay = widget.preset == ModePreset.passAndPlay;
     _playerCount = 4;
@@ -67,13 +75,6 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
     _seatAvatars = List<String>.generate(4, (i) {
       return widget.settings.savedSeatAvatar(i, isBot: !_seatIsHuman[i]);
     });
-  }
-
-  bool get _hasAnyBot {
-    for (var i = 0; i < _playerCount; i++) {
-      if (!_seatIsHuman[i]) return true;
-    }
-    return false;
   }
 
   void _toggleSeatType(int index) {
@@ -135,7 +136,8 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
     widget.haptics.tap();
     widget.sound.playTap();
     final board = BoardConfig.standard4Player;
-    final slotIndices = board.defaultSlotIndicesForPlayerCount(_playerCount);
+    final effectiveCount = _isTeam2v2 ? 4 : _playerCount;
+    final slotIndices = board.defaultSlotIndicesForPlayerCount(effectiveCount);
     final s = widget.settings.strings;
 
     final players = <PlayerConfig>[];
@@ -152,16 +154,33 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
           id: 'player_$i',
           slotIndex: slotIdx,
           name: rawName.isEmpty ? fallbackName : rawName,
-          type: isHuman ? PlayerType.human : _botDifficulty,
+          type: isHuman ? PlayerType.human : PlayerType.bot,
           color: board.slot(slotIdx).color,
           avatar: _seatAvatars[i],
+          teamId: _isTeam2v2 ? (slotIdx % 2) : null,
         ),
       );
     }
 
-    final modeConfig = _modeType == GameModeType.quick
-        ? const GameModeConfig.quick()
-        : const GameModeConfig.classic();
+    if (_isSnakes) {
+      Navigator.of(context).push(
+        ArenaPageRoute<void>(
+          builder: (_) => SnakesGameScreen(
+            players: players,
+            settings: widget.settings,
+            sound: widget.sound,
+            haptics: widget.haptics,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final modeConfig = switch (_modeType) {
+      GameModeType.quick => const GameModeConfig.quick(),
+      GameModeType.team2v2 => const GameModeConfig.team2v2(),
+      GameModeType.classic => const GameModeConfig.classic(),
+    };
 
     final matchConfig = MatchConfig(
       boardConfig: board,
@@ -170,7 +189,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
     );
 
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      ArenaPageRoute<void>(
         builder: (_) => GameScreen(
           matchConfig: matchConfig,
           settings: widget.settings,
@@ -188,315 +207,407 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
       builder: (context, _) {
         final s = widget.settings.strings;
         final board = BoardConfig.standard4Player;
+        final effectiveCount = _isTeam2v2 ? 4 : _playerCount;
         final activeSlots =
-            board.defaultSlotIndicesForPlayerCount(_playerCount);
+            board.defaultSlotIndicesForPlayerCount(effectiveCount);
 
         return Scaffold(
-          appBar: AppBar(title: Text(s.matchSetup)),
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                    children: [
-                      _SectionTitle(s.ruleset),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _ChoiceTile(
-                              title: s.classic,
-                              subtitle: s.classicDesc,
-                              icon: Icons.shield_rounded,
-                              selected: _modeType == GameModeType.classic,
-                              onTap: () {
-                                widget.haptics.tap();
-                                widget.sound.playTap();
-                                setState(
-                                  () => _modeType = GameModeType.classic,
-                                );
-                              },
-                            ),
+          appBar: AppBar(
+            title: Text(_isSnakes ? s.snakesSetup : s.matchSetup),
+          ),
+          body: ArenaBackground(
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                      children: [
+                        // 1) Ruleset selector for Ludo: Classic / Quick / Team 2v2.
+                        if (!_isSnakes) ...[
+                          _SectionTitle(s.ruleset),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ChoiceTile(
+                                  title: s.classic,
+                                  subtitle: s.classicDesc,
+                                  icon: Icons.castle_rounded,
+                                  selected: _modeType == GameModeType.classic,
+                                  onTap: () {
+                                    widget.haptics.tap();
+                                    widget.sound.playTap();
+                                    setState(
+                                      () => _modeType = GameModeType.classic,
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _ChoiceTile(
+                                  title: s.quick,
+                                  subtitle: s.quickDesc,
+                                  icon: Icons.bolt_rounded,
+                                  selected: _modeType == GameModeType.quick,
+                                  onTap: () {
+                                    widget.haptics.tap();
+                                    widget.sound.playTap();
+                                    setState(
+                                      () => _modeType = GameModeType.quick,
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _ChoiceTile(
+                                  title: s.team2v2,
+                                  subtitle: s.team2v2Desc,
+                                  icon: Icons.shield_rounded,
+                                  selected: _modeType == GameModeType.team2v2,
+                                  onTap: () {
+                                    widget.haptics.tap();
+                                    widget.sound.playTap();
+                                    setState(() {
+                                      _modeType = GameModeType.team2v2;
+                                      _playerCount = 4;
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _ChoiceTile(
-                              title: s.quick,
-                              subtitle: s.quickDesc,
-                              icon: Icons.bolt_rounded,
-                              selected: _modeType == GameModeType.quick,
-                              onTap: () {
-                                widget.haptics.tap();
-                                widget.sound.playTap();
-                                setState(() => _modeType = GameModeType.quick);
-                              },
-                            ),
-                          ),
+                          const SizedBox(height: 18),
                         ],
-                      ),
 
-                      const SizedBox(height: 18),
-
-                      _SectionTitle(s.playersCount),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [2, 3, 4].map((count) {
-                          final selected = _playerCount == count;
-                          return Expanded(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () {
-                                  widget.haptics.tap();
-                                  widget.sound.playTap();
-                                  setState(() => _playerCount = count);
-                                },
-                                child: Container(
+                        // 2) Player count selector (hidden in Team 2v2 which is always 4P).
+                        if (!_isTeam2v2) ...[
+                          _SectionTitle(s.playersCount),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [2, 3, 4].map((count) {
+                              final selected = _playerCount == count;
+                              return Expanded(
+                                child: Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? ArenaColors.gold
-                                        : ArenaColors.navySurface,
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  child: InkWell(
                                     borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: selected
-                                          ? ArenaColors.goldLight
-                                          : ArenaColors.gold
-                                              .withValues(alpha: 0.25),
+                                    onTap: () {
+                                      widget.haptics.tap();
+                                      widget.sound.playTap();
+                                      setState(() => _playerCount = count);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        gradient: selected
+                                            ? const LinearGradient(
+                                                colors: [
+                                                  ArenaColors.goldLight,
+                                                  ArenaColors.gold,
+                                                ],
+                                              )
+                                            : null,
+                                        color: selected
+                                            ? null
+                                            : ArenaColors.navySurface,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: selected
+                                              ? ArenaColors.goldLight
+                                              : ArenaColors.gold
+                                                  .withValues(alpha: 0.28),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '$count P',
+                                        style: TextStyle(
+                                          color: selected
+                                              ? ArenaColors.navyDeep
+                                              : ArenaColors.textPrimary,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                  child: Text(
-                                    '$count P',
-                                    style: TextStyle(
-                                      color: selected
-                                          ? ArenaColors.navyDeep
-                                          : ArenaColors.textPrimary,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 18),
+                        ],
+
+                        // Team 2v2 partner explainer pill.
+                        if (_isTeam2v2) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ArenaColors.navySurface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: ArenaColors.gold.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    _TeamChip(
+                                      label: s.teamGoldShort,
+                                      accent: ArenaColors.gold,
                                     ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.teamGold,
+                                        style: const TextStyle(
+                                          color: ArenaColors.textPrimary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    _TeamChip(
+                                      label: s.teamAzureShort,
+                                      accent: ArenaColors.blue,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.teamAzure,
+                                        style: const TextStyle(
+                                          color: ArenaColors.textPrimary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+
+                        // 3) Per-seat configuration (Tap to edit name & avatar, toggle Human/Bot).
+                        _SectionTitle(s.seats),
+                        const SizedBox(height: 8),
+                        ...List.generate(effectiveCount, (i) {
+                          final slotIdx = activeSlots[i];
+                          final slotColor = board.slot(slotIdx).color;
+                          final isHuman = _seatIsHuman[i];
+                          final teamTag = _isTeam2v2
+                              ? (slotIdx % 2 == 0
+                                  ? s.teamGoldShort
+                                  : s.teamAzureShort)
+                              : null;
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(15),
+                              onTap: () => _editPlayerProfile(i, slotColor),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      Color(0xFF1B3B66),
+                                      ArenaColors.navySurface,
+                                    ],
                                   ),
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                    color: Color(slotColor.primaryHex)
+                                        .withValues(alpha: 0.55),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: RadialGradient(
+                                          center: const Alignment(-0.3, -0.3),
+                                          colors: [
+                                            Color(slotColor.lightHex),
+                                            Color(slotColor.primaryHex),
+                                            Color(slotColor.darkHex),
+                                          ],
+                                        ),
+                                        border: Border.all(
+                                          color: ArenaColors.gold,
+                                          width: 1.6,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        _seatAvatars[i],
+                                        style: const TextStyle(fontSize: 19),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          if (teamTag != null) ...[
+                                            _TeamChip(
+                                              label: teamTag,
+                                              accent: slotIdx % 2 == 0
+                                                  ? ArenaColors.gold
+                                                  : ArenaColors.blue,
+                                            ),
+                                            const SizedBox(width: 7),
+                                          ],
+                                          Flexible(
+                                            child: Text(
+                                              _seatNames[i],
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: ArenaColors.textPrimary,
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 15,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Icon(
+                                            Icons.edit_rounded,
+                                            size: 14,
+                                            color: ArenaColors.gold
+                                                .withValues(alpha: 0.78),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(20),
+                                      onTap: () => _toggleSeatType(i),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isHuman
+                                              ? ArenaColors.gold
+                                                  .withValues(alpha: 0.18)
+                                              : ArenaColors.navyElevated,
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          border: Border.all(
+                                            color: isHuman
+                                                ? ArenaColors.gold
+                                                : ArenaColors.navyBorder,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isHuman
+                                                  ? Icons.person_rounded
+                                                  : Icons.smart_toy_rounded,
+                                              size: 15,
+                                              color: isHuman
+                                                  ? ArenaColors.goldLight
+                                                  : ArenaColors.textMuted,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              isHuman ? s.human : s.bot,
+                                              style: TextStyle(
+                                                color: isHuman
+                                                    ? ArenaColors.goldLight
+                                                    : ArenaColors.textPrimary,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
                           );
-                        }).toList(),
-                      ),
-
-                      if (_hasAnyBot) ...[
-                        const SizedBox(height: 18),
-                        _SectionTitle(s.aiDifficulty),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            (PlayerType.botEasy, s.easy),
-                            (PlayerType.botMedium, s.medium),
-                            (PlayerType.botHard, s.hard),
-                          ].map((entry) {
-                            final selected = _botDifficulty == entry.$1;
-                            return Expanded(
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 4),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () {
-                                    widget.haptics.tap();
-                                    widget.sound.playTap();
-                                    setState(() => _botDifficulty = entry.$1);
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 11,
-                                    ),
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? ArenaColors.gold
-                                          : ArenaColors.navySurface,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: selected
-                                            ? ArenaColors.goldLight
-                                            : ArenaColors.gold
-                                                .withValues(alpha: 0.25),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      entry.$2,
-                                      style: TextStyle(
-                                        color: selected
-                                            ? ArenaColors.navyDeep
-                                            : ArenaColors.textPrimary,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
+                        }),
                       ],
-
-                      const SizedBox(height: 18),
-
-                      _SectionTitle(s.seats),
-                      const SizedBox(height: 8),
-                      ...List.generate(_playerCount, (i) {
-                        final slotColor = board.slot(activeSlots[i]).color;
-                        final isHuman = _seatIsHuman[i];
-
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () => _editPlayerProfile(i, slotColor),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ArenaColors.navySurface,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: Color(slotColor.primaryHex)
-                                      .withValues(alpha: 0.50),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 38,
-                                    height: 38,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: RadialGradient(
-                                        center: const Alignment(-0.3, -0.3),
-                                        colors: [
-                                          Color(slotColor.lightHex),
-                                          Color(slotColor.primaryHex),
-                                          Color(slotColor.darkHex),
-                                        ],
-                                      ),
-                                      border: Border.all(
-                                        color: ArenaColors.gold,
-                                        width: 1.6,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      _seatAvatars[i],
-                                      style: const TextStyle(fontSize: 19),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            _seatNames[i],
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: ArenaColors.textPrimary,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 15,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Icon(
-                                          Icons.edit_rounded,
-                                          size: 14,
-                                          color: ArenaColors.gold
-                                              .withValues(alpha: 0.75),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  InkWell(
-                                    borderRadius: BorderRadius.circular(20),
-                                    onTap: () => _toggleSeatType(i),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isHuman
-                                            ? ArenaColors.gold
-                                                .withValues(alpha: 0.18)
-                                            : ArenaColors.navyElevated,
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(
-                                          color: isHuman
-                                              ? ArenaColors.gold
-                                              : ArenaColors.navyBorder,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            isHuman
-                                                ? Icons.person_rounded
-                                                : Icons.smart_toy_rounded,
-                                            size: 15,
-                                            color: isHuman
-                                                ? ArenaColors.goldLight
-                                                : ArenaColors.textMuted,
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            isHuman ? s.human : s.bot,
-                                            style: TextStyle(
-                                              color: isHuman
-                                                  ? ArenaColors.goldLight
-                                                  : ArenaColors.textPrimary,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: ElevatedButton.icon(
-                      onPressed: _startMatch,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 26),
-                      label: Text(s.startMatch),
                     ),
                   ),
-                ),
-              ],
+
+                  // Glossy gold Start Match CTA.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+                    child: ArenaGlossButton(
+                      label: s.startMatch,
+                      icon: Icons.play_arrow_rounded,
+                      onPressed: _startMatch,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _TeamChip extends StatelessWidget {
+  const _TeamChip({required this.label, required this.accent});
+
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: accent, width: 1.0),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: accent == ArenaColors.gold
+              ? ArenaColors.goldLight
+              : Colors.white,
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
     );
   }
 }
@@ -512,7 +623,7 @@ class _SectionTitle extends StatelessWidget {
       text.toUpperCase(),
       style: const TextStyle(
         color: ArenaColors.gold,
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: FontWeight.w800,
         letterSpacing: 1.1,
       ),
@@ -538,17 +649,24 @@ class _ChoiceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(15),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
-          color: selected ? ArenaColors.navyElevated : ArenaColors.navySurface,
-          borderRadius: BorderRadius.circular(16),
+          gradient: selected
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF244D85), ArenaColors.navyElevated],
+                )
+              : null,
+          color: selected ? null : ArenaColors.navySurface,
+          borderRadius: BorderRadius.circular(15),
           border: Border.all(
             color: selected
-                ? ArenaColors.gold
-                : ArenaColors.gold.withValues(alpha: 0.2),
+                ? ArenaColors.goldLight
+                : ArenaColors.gold.withValues(alpha: 0.22),
             width: selected ? 2.0 : 1.0,
           ),
         ),
@@ -557,26 +675,30 @@ class _ChoiceTile extends StatelessWidget {
           children: [
             Icon(
               icon,
-              color: selected ? ArenaColors.gold : ArenaColors.textMuted,
-              size: 22,
+              color: selected ? ArenaColors.goldLight : ArenaColors.textMuted,
+              size: 20,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: selected
                     ? ArenaColors.goldLight
                     : ArenaColors.textPrimary,
-                fontSize: 15,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: 2),
             Text(
               subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: ArenaColors.textMuted,
-                fontSize: 11,
+                fontSize: 10,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -634,7 +756,7 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
         color: ArenaColors.navyBg,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         border: Border(
-          top: BorderSide(color: ArenaColors.gold, width: 1.5),
+          top: BorderSide(color: ArenaColors.gold, width: 1.6),
         ),
       ),
       child: SafeArea(

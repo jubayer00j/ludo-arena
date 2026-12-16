@@ -17,6 +17,7 @@ class LudoArenaApp extends StatefulWidget {
     required this.haptics,
     this.skipSplash = false,
     this.startMusic = true,
+    this.animateHomeBackground = true,
   });
 
   final SettingsController settings;
@@ -24,6 +25,7 @@ class LudoArenaApp extends StatefulWidget {
   final HapticsService haptics;
   final bool skipSplash;
   final bool startMusic;
+  final bool animateHomeBackground;
 
   @override
   State<LudoArenaApp> createState() => _LudoArenaAppState();
@@ -83,6 +85,7 @@ class _LudoArenaAppState extends State<LudoArenaApp>
                   settings: widget.settings,
                   sound: widget.sound,
                   haptics: widget.haptics,
+                  animateBackground: widget.animateHomeBackground,
                 ),
         );
       },

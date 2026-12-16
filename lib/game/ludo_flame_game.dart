@@ -13,20 +13,18 @@ import 'components/effect_components.dart';
 import 'components/token_component.dart';
 
 /// Flame game controller hosting the full-width 15x15 Ludo board, map-pin
-/// tokens, path preview dots, last-move highlight, spinning capture returns,
-/// and responsive tap hit-testing.
+/// tokens, simultaneous destination preview dots, strong movable highlights
+/// with dimmed non-movable tokens, one-tap immediate movement, and spinning
+/// capture return flights.
 class LudoFlameGame extends FlameGame with TapCallbacks {
   LudoFlameGame({
     required GameState initialState,
     this.onTokenTapped,
-    this.onPreviewTargetTapped,
   }) : _state = initialState;
 
   GameState _state;
   Set<String> _movableTokenIds = const {};
-  GameMove? _selectedPreviewMove;
   final void Function(String tokenId)? onTokenTapped;
-  final VoidCallback? onPreviewTargetTapped;
 
   late BoardGeometry _geometry;
   BoardComponent? _boardComponent;
@@ -75,8 +73,7 @@ class LudoFlameGame extends FlameGame with TapCallbacks {
 
   BoardGeometry _computeGeometry(Vector2 viewport) {
     final minSide = math.min(viewport.x, viewport.y);
-    // Minimal 6px bezel margin so the board fills the full phone width.
-    final boardSide = math.max(120.0, minSide - 8.0);
+    final boardSide = math.max(120.0, minSide - 10.0);
     final origin = Vector2(
       (viewport.x - boardSide) / 2,
       (viewport.y - boardSide) / 2,
@@ -88,64 +85,70 @@ class LudoFlameGame extends FlameGame with TapCallbacks {
     );
   }
 
-  /// Synchronizes visual state without animating.
-  void syncState(GameState state, {Set<String> movableTokenIds = const {}}) {
+  /// Synchronizes visual state, highlights movable tokens (dimming non-movable
+  /// tokens while [legalMoves] is non-empty), and displays live destination
+  /// preview dots for every legal move.
+  void syncState(
+    GameState state, {
+    List<GameMove> legalMoves = const [],
+  }) {
     _state = state;
-    _movableTokenIds = movableTokenIds;
+    final movableIds = legalMoves.map((m) => m.tokenId).toSet();
+    _movableTokenIds = movableIds;
     if (!_isLoaded) return;
 
-    _boardComponent?.activeSlotIndex = state.activePlayer.slotIndex;
+    final controlledOwnerIdx =
+        state.controlledTokenOwnerFor(state.activePlayerIndex);
+    _boardComponent?.activeSlotIndex =
+        state.players[controlledOwnerIdx].slotIndex;
     _boardComponent?.activeSlotIndices =
         state.players.map((p) => p.slotIndex).toSet();
 
+    final selecting = movableIds.isNotEmpty;
     for (final entry in _tokenComponents.entries) {
-      entry.value.isMovable = movableTokenIds.contains(entry.key);
-      if (!entry.value.isMovable) {
-        entry.value.isSelected = false;
-      }
+      final isMovable = movableIds.contains(entry.key);
+      entry.value
+        ..isMovable = isMovable
+        ..isDimmed = selecting && !isMovable;
     }
-    if (_selectedPreviewMove != null &&
-        !movableTokenIds.contains(_selectedPreviewMove!.tokenId)) {
-      setSelectedPreview(null);
-    }
+
+    _updatePreviews(state, legalMoves);
     _layoutTokensImmediately();
   }
 
-  /// Displays path preview dots and a pulsing destination ring for [move].
-  void setSelectedPreview(GameMove? move) {
-    _selectedPreviewMove = move;
-    for (final entry in _tokenComponents.entries) {
-      entry.value.isSelected = move != null && entry.key == move.tokenId;
-    }
-    if (!_isLoaded || _boardComponent == null) return;
-    if (move == null) {
-      _boardComponent!
-        ..previewPathCoords = const []
-        ..previewColor = null
-        ..previewIsCapture = false;
+  void _updatePreviews(GameState state, List<GameMove> legalMoves) {
+    if (_boardComponent == null) return;
+    if (legalMoves.isEmpty) {
+      _boardComponent!.previewMoves = const [];
       return;
     }
 
-    final board = _state.boardConfig;
-    final token = _state.tokenById(move.tokenId);
-    final player = _state.players[move.playerIndex];
-    final coords = move.stepPath
-        .map((p) => board.coordFor(token.slotIndex, token.localIndex, p))
-        .toList(growable: false);
-
-    _boardComponent!
-      ..previewPathCoords = coords
-      ..previewColor = Color(player.color.primaryHex)
-      ..previewIsCapture = move.isCapture;
+    final board = state.boardConfig;
+    final visuals = <MovePreviewVisual>[];
+    for (final move in legalMoves) {
+      final token = state.tokenById(move.tokenId);
+      final ownerColor = Color(state.players[move.tokenOwnerIndex].color.primaryHex);
+      final coords = move.stepPath
+          .map((p) => board.coordFor(token.slotIndex, token.localIndex, p))
+          .toList(growable: false);
+      visuals.add(
+        MovePreviewVisual(
+          pathCoords: coords,
+          color: ownerColor,
+          isCapture: move.isCapture,
+        ),
+      );
+    }
+    _boardComponent!.previewMoves = visuals;
   }
 
-  void setMovableTokens(Set<String> movableTokenIds) {
-    _movableTokenIds = movableTokenIds;
-    for (final entry in _tokenComponents.entries) {
-      entry.value.isMovable = movableTokenIds.contains(entry.key);
-      if (!entry.value.isMovable) {
-        entry.value.isSelected = false;
-      }
+  void _clearSelectionVisuals() {
+    _movableTokenIds = const {};
+    _boardComponent?.previewMoves = const [];
+    for (final comp in _tokenComponents.values) {
+      comp
+        ..isMovable = false
+        ..isDimmed = false;
     }
   }
 
@@ -165,10 +168,10 @@ class LudoFlameGame extends FlameGame with TapCallbacks {
     final board = nextState.boardConfig;
     final tokenBefore = _state.tokenById(move.tokenId);
     final tokenAfter = nextState.tokenById(move.tokenId);
-    final moverColor = Color(nextState.players[move.playerIndex].color.primaryHex);
+    final moverColor =
+        Color(nextState.players[move.tokenOwnerIndex].color.primaryHex);
 
-    setSelectedPreview(null);
-    setMovableTokens(const {});
+    _clearSelectionVisuals();
 
     final movingComp = _tokenComponents[move.tokenId];
     if (movingComp != null) {
@@ -183,19 +186,17 @@ class LudoFlameGame extends FlameGame with TapCallbacks {
 
       await movingComp.animateAlong(
         waypoints,
-        stepDuration: move.isEntryFromYard ? 0.21 : 0.125,
-        jumpHeight: _geometry.cellSize * 0.52,
+        stepDuration: move.isEntryFromYard ? 0.20 : 0.12,
+        jumpHeight: _geometry.cellSize * 0.54,
         onStepLanded: onHop,
       );
     }
 
-    // Highlight last move cells on board.
     _boardComponent
       ?..lastMoveFrom = tokenBefore.coord(board)
       ..lastMoveTo = tokenAfter.coord(board)
       ..lastMoveColor = moverColor;
 
-    // Captured tokens spin and fly back to their yard with an impact shockwave.
     if (move.isCapture) {
       onCapture?.call();
       final impactPos = _geometry.centerOf(tokenAfter.coord(board));
@@ -236,7 +237,10 @@ class LudoFlameGame extends FlameGame with TapCallbacks {
     }
 
     _state = nextState;
-    _boardComponent?.activeSlotIndex = nextState.activePlayer.slotIndex;
+    final nextControlledOwner =
+        nextState.controlledTokenOwnerFor(nextState.activePlayerIndex);
+    _boardComponent?.activeSlotIndex =
+        nextState.players[nextControlledOwner].slotIndex;
     _layoutTokensImmediately();
   }
 
@@ -269,38 +273,19 @@ class LudoFlameGame extends FlameGame with TapCallbacks {
 
   @override
   void onTapUp(TapUpEvent event) {
-    if (_movableTokenIds.isEmpty) return;
+    if (_movableTokenIds.isEmpty || onTokenTapped == null) return;
     final tapPos = event.localPosition;
 
-    // 1) Check if user tapped the highlighted destination cell of the currently previewed token!
-    if (_selectedPreviewMove != null && onPreviewTargetTapped != null) {
-      final move = _selectedPreviewMove!;
-      final token = _state.tokenById(move.tokenId);
-      final destCoord = _state.boardConfig.coordFor(
-        token.slotIndex,
-        token.localIndex,
-        move.toProgress,
-      );
-      final destPos = _geometry.centerOf(destCoord);
-      if (destPos.distanceTo(tapPos) <= _geometry.cellSize * 0.95) {
-        onPreviewTargetTapped!();
-        return;
-      }
-    }
-
-    if (onTokenTapped == null) return;
-
-    // 2) Hit-test movable tokens (account for pin head sitting slightly above cell center).
-    final maxHitDist = _geometry.cellSize * 1.25;
+    // Generous hit radius centered around each movable pin so one-tap feels instant & effortless.
+    final maxHitDist = _geometry.cellSize * 1.32;
     String? bestTokenId;
     var bestDist = double.infinity;
 
     for (final tokenId in _movableTokenIds) {
       final comp = _tokenComponents[tokenId];
       if (comp == null) continue;
-      // Pin visual center is slightly above comp.position.
       final pinVisualCenter =
-          Vector2(comp.position.x, comp.position.y - _geometry.cellSize * 0.18);
+          Vector2(comp.position.x, comp.position.y - _geometry.cellSize * 0.20);
       final dist = math.min(
         comp.position.distanceTo(tapPos),
         pinVisualCenter.distanceTo(tapPos),

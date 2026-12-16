@@ -1,13 +1,11 @@
 import 'board_config.dart';
 
-/// Controls whether a seat is played by a human or an AI bot at a difficulty tier.
+/// Controls whether a seat is played by a human or the strongest AI bot.
 enum PlayerType {
   human,
-  botEasy,
-  botMedium,
-  botHard;
+  bot;
 
-  bool get isBot => this != PlayerType.human;
+  bool get isBot => this == PlayerType.bot;
   bool get isHuman => this == PlayerType.human;
 }
 
@@ -52,6 +50,7 @@ class PlayerConfig {
     required this.type,
     required this.color,
     this.avatar = '👑',
+    this.teamId,
   });
 
   final String id;
@@ -61,8 +60,14 @@ class PlayerConfig {
   final PlayerColorPalette color;
   final String avatar;
 
+  /// Optional team identifier (`0` or `1` in 2v2 Team Mode; `null` in FFA).
+  final int? teamId;
+
   bool get isBot => type.isBot;
   bool get isHuman => type.isHuman;
+
+  bool isTeammateOf(PlayerConfig other) =>
+      teamId != null && other.teamId != null && teamId == other.teamId;
 
   PlayerConfig copyWith({
     String? id,
@@ -71,6 +76,8 @@ class PlayerConfig {
     PlayerType? type,
     PlayerColorPalette? color,
     String? avatar,
+    int? teamId,
+    bool clearTeamId = false,
   }) {
     return PlayerConfig(
       id: id ?? this.id,
@@ -79,6 +86,7 @@ class PlayerConfig {
       type: type ?? this.type,
       color: color ?? this.color,
       avatar: avatar ?? this.avatar,
+      teamId: clearTeamId ? null : (teamId ?? this.teamId),
     );
   }
 }

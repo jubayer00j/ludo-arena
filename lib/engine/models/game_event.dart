@@ -95,8 +95,10 @@ class GameOverEvent extends GameEvent {
   const GameOverEvent({
     required this.winnerIndex,
     required this.rankings,
+    this.winningTeamId,
   });
 
   final int winnerIndex;
   final List<int> rankings;
+  final int? winningTeamId;
 }

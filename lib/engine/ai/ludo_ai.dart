@@ -2,60 +2,30 @@ import 'dart:math' as math;
 
 import '../models/game_move.dart';
 import '../models/game_state.dart';
-import '../models/player.dart';
 
-/// Strategic AI move selector with 3 distinct difficulty tiers (Easy / Medium / Hard).
+/// Strategic AI move selector — always plays at maximum tactical strength.
 ///
-/// Pure Dart and board-config agnostic: automatically adapts to 4-player,
-/// 5-6 player, Classic, and Quick modes without hardcoded track lengths.
+/// Pure Dart and board-config agnostic: adapts automatically to Classic,
+/// Quick, Team 2v2 (teammate-aware), and 5–6 player boards without ever
+/// influencing dice rolls.
 class LudoAi {
-  LudoAi({math.Random? random}) : _random = random ?? math.Random.secure();
+  const LudoAi();
 
-  final math.Random _random;
-
-  /// Selects a move from [legalMoves] for the active bot player.
+  /// Selects the strongest tactical move from [legalMoves].
   GameMove chooseMove({
     required GameState state,
     required List<GameMove> legalMoves,
-    required PlayerType difficulty,
   }) {
     if (legalMoves.isEmpty) {
       throw ArgumentError('legalMoves must not be empty');
     }
     if (legalMoves.length == 1) return legalMoves.first;
 
-    return switch (difficulty) {
-      PlayerType.botEasy => _chooseEasy(state, legalMoves),
-      PlayerType.botMedium => _chooseMedium(state, legalMoves),
-      PlayerType.botHard => _chooseHard(state, legalMoves),
-      PlayerType.human => legalMoves.first,
-    };
-  }
-
-  GameMove _chooseEasy(GameState state, List<GameMove> moves) {
-    // Easy bots notice immediate home finishes ~65% of the time and otherwise
-    // pick casually with broad randomness so beginners enjoy winning.
-    for (final move in moves) {
-      if (move.reachesHome && _random.nextDouble() < 0.65) {
-        return move;
-      }
-    }
-    if (_random.nextDouble() < 0.35) {
-      final captures = moves.where((m) => m.isCapture).toList();
-      if (captures.isNotEmpty) {
-        return captures[_random.nextInt(captures.length)];
-      }
-    }
-    return moves[_random.nextInt(moves.length)];
-  }
-
-  GameMove _chooseMedium(GameState state, List<GameMove> moves) {
-    GameMove best = moves.first;
+    GameMove best = legalMoves.first;
     var bestScore = double.negativeInfinity;
 
-    for (final move in moves) {
-      final score = _scoreMove(state, move, isHard: false) +
-          _random.nextDouble() * 8.0;
+    for (final move in legalMoves) {
+      final score = _scoreMove(state, move);
       if (score > bestScore) {
         bestScore = score;
         best = move;
@@ -64,137 +34,114 @@ class LudoAi {
     return best;
   }
 
-  GameMove _chooseHard(GameState state, List<GameMove> moves) {
-    GameMove best = moves.first;
-    var bestScore = double.negativeInfinity;
-
-    for (final move in moves) {
-      final score = _scoreMove(state, move, isHard: true);
-      if (score > bestScore) {
-        bestScore = score;
-        best = move;
-      }
-    }
-    return best;
-  }
-
-  double _scoreMove(
-    GameState state,
-    GameMove move, {
-    required bool isHard,
-  }) {
+  double _scoreMove(GameState state, GameMove move) {
     final board = state.boardConfig;
     final token = state.tokenById(move.tokenId);
     final slot = board.slot(token.slotIndex);
-    final pIdx = move.playerIndex;
+    final ownerIdx = move.tokenOwnerIndex;
     final finishProg = slot.finishProgress;
 
     var score = 0.0;
 
-    // 1) Reaching home (and immediate match victory).
+    // 1) Reaching home (and immediate individual or team match victory).
     if (move.reachesHome) {
-      final finishedNow = state.finishedCountForPlayer(pIdx) + 1;
+      final finishedNow = state.finishedCountForPlayer(ownerIdx) + 1;
       if (finishedNow >= state.modeConfig.tokensToWin) {
-        return 10000.0; // Instant win!
+        if (!state.modeConfig.isTeamMode) {
+          return 10000.0; // Instant FFA win!
+        }
+        final partner = state.partnerIndexOf(ownerIdx);
+        if (partner == null || state.hasPlayerFinishedOwnTokens(partner)) {
+          return 10000.0; // Instant Team 2v2 win!
+        }
+        score += 260.0; // Finish own tokens to help partner!
+      } else {
+        score += 175.0;
       }
-      score += isHard ? 175.0 : 125.0;
     }
 
-    // 2) Capturing opponent tokens (weighted by how much progress the victim loses).
+    // 2) Capturing opponent tokens (weighted heavily by victim progress lost).
     if (move.isCapture) {
       var captureBonus = 0.0;
       for (final victimId in move.capturedTokenIds) {
         final victim = state.tokenById(victimId);
         final victimProgress = math.max(0, victim.progress);
-        captureBonus += isHard
-            ? (130.0 + victimProgress * 1.45)
-            : (90.0 + victimProgress * 0.7);
+        captureBonus += 130.0 + victimProgress * 1.45;
       }
       score += captureBonus;
     }
 
     // 3) Entering the permanently safe private home column.
     if (move.entersHomeColumn) {
-      score += isHard ? 92.0 : 65.0;
+      score += 92.0;
     }
 
     // 4) Deploying a token from yard on rolling 6.
     if (move.isEntryFromYard) {
       final activeOnBoard = state
-          .tokensForPlayer(pIdx)
+          .tokensForPlayer(ownerIdx)
           .where((t) => !t.isInYard && !t.isFinished(board))
           .length;
-      if (isHard) {
-        score += activeOnBoard == 0
-            ? 110.0
-            : (activeOnBoard == 1 ? 74.0 : 48.0);
-      } else {
-        score += activeOnBoard == 0 ? 80.0 : 46.0;
-      }
+      score += activeOnBoard == 0
+          ? 110.0
+          : (activeOnBoard == 1 ? 74.0 : 48.0);
     }
 
-    // 5) Threat & safety analysis on the main perimeter track.
+    // 5) Threat & safety analysis (ignoring friendly teammates in Team 2v2!).
     final fromTrack = token.trackIndex(board);
     final toTrack = board.trackIndexFor(token.slotIndex, move.toProgress);
     final wasSafe = token.isSafe(board);
 
     final threatsBefore = (!wasSafe && fromTrack != null)
-        ? _countIncomingThreats(state, fromTrack, pIdx)
+        ? _countIncomingThreats(state, fromTrack, ownerIdx)
         : 0;
     final threatsAfter = (!move.landsOnSafeCell && toTrack != null)
-        ? _countIncomingThreats(state, toTrack, pIdx)
+        ? _countIncomingThreats(state, toTrack, ownerIdx)
         : 0;
 
     // Escaping danger is huge, especially for high-progress tokens.
     if (threatsBefore > 0 && threatsAfter == 0) {
-      final progressWeight = math.max(0, token.progress) * (isHard ? 0.85 : 0.4);
-      score += threatsBefore * (isHard ? 32.0 : 20.0) + progressWeight;
+      score += threatsBefore * 32.0 + math.max(0, token.progress) * 0.85;
     } else if (threatsBefore > threatsAfter) {
-      score += (threatsBefore - threatsAfter) * (isHard ? 20.0 : 12.0);
+      score += (threatsBefore - threatsAfter) * 20.0;
     }
 
     // Leaving a safe square when exposed at destination is risky.
     if (wasSafe && !move.isEntryFromYard && threatsAfter > 0) {
-      score -= isHard ? 24.0 : 14.0;
+      score -= 24.0;
     }
 
     // Penalty for stepping into an opponent's 1..6 strike zone on a non-safe cell.
     if (threatsAfter > 0 && !move.landsOnSafeCell) {
-      final riskScale = isHard
-          ? (24.0 + move.toProgress * 0.78)
-          : (15.0 + move.toProgress * 0.35);
-      score -= threatsAfter * riskScale;
+      score -= threatsAfter * (24.0 + move.toProgress * 0.78);
     }
 
     // Shelter bonus for landing on a star/start safe cell.
     if (move.landsOnSafeCell && !move.isEntryFromYard && !move.reachesHome) {
       if (toTrack != null && board.isSafeTrackIndex(toTrack)) {
-        score += isHard ? 46.0 : 30.0;
+        score += 46.0;
       }
     }
 
-    // 6) Hard-mode tactical stalking: positioning 1..5 steps behind a vulnerable
-    // opponent token on a non-safe square increases next-turn capture chances.
-    if (isHard && toTrack != null) {
-      final targetsAhead = _countVulnerableTargetsAhead(state, toTrack, pIdx);
+    // 6) Tactical stalking: positioning 1..5 steps behind vulnerable enemy tokens.
+    if (toTrack != null) {
+      final targetsAhead = _countVulnerableTargetsAhead(state, toTrack, ownerIdx);
       score += targetsAhead * 15.0;
     }
 
-    // 7) Racing progress incentive (prioritize pushing advanced tokens home).
+    // 7) Racing progress incentive (push advanced tokens home).
     if (!move.isEntryFromYard) {
-      final normalizedProgress = move.toProgress / finishProg;
-      score += normalizedProgress * (isHard ? 34.0 : 24.0);
-      // Slight preference to clear home-column tokens quickly if safe.
+      score += (move.toProgress / finishProg) * 34.0;
       if (move.toProgress > slot.stepsBeforeHomeColumn && !move.reachesHome) {
-        score += isHard ? 14.0 : 8.0;
+        score += 14.0;
       }
     }
 
     // 8) Avoid clumping own tokens unnecessarily on non-safe cells.
-    if (isHard && toTrack != null && !board.isSafeTrackIndex(toTrack)) {
+    if (toTrack != null && !board.isSafeTrackIndex(toTrack)) {
       final ownOnTarget = state
           .tokensAtTrackIndex(toTrack)
-          .where((t) => t.playerIndex == pIdx)
+          .where((t) => t.playerIndex == ownerIdx)
           .length;
       if (ownOnTarget > 0) {
         score -= 12.0;
@@ -204,25 +151,31 @@ class LudoAi {
     return score;
   }
 
-  /// Counts how many opponent tokens are 1..6 steps behind [trackIndex] and
-  /// capable of reaching [trackIndex] on their next roll.
+  bool _isHostile(GameState state, int myOwnerIdx, int otherIdx) {
+    if (myOwnerIdx == otherIdx) return false;
+    if (state.modeConfig.isTeamMode &&
+        state.players[myOwnerIdx].isTeammateOf(state.players[otherIdx])) {
+      return false;
+    }
+    return true;
+  }
+
   int _countIncomingThreats(
     GameState state,
     int trackIndex,
-    int myPlayerIndex,
+    int myOwnerIdx,
   ) {
     final board = state.boardConfig;
     final trackLen = board.mainTrackLength;
     var threats = 0;
 
     for (final other in state.tokens) {
-      if (other.playerIndex == myPlayerIndex) continue;
+      if (!_isHostile(state, myOwnerIdx, other.playerIndex)) continue;
       final otherTrack = other.trackIndex(board);
       if (otherTrack == null) continue;
 
       final distance = (trackIndex - otherTrack + trackLen) % trackLen;
       if (distance >= 1 && distance <= 6) {
-        // Ensure opponent does not turn into their private home column before reaching trackIndex.
         final otherSlot = board.slot(other.slotIndex);
         if (other.progress + distance <= otherSlot.stepsBeforeHomeColumn) {
           threats++;
@@ -232,18 +185,17 @@ class LudoAi {
     return threats;
   }
 
-  /// Counts vulnerable (non-safe) opponent tokens 1..5 steps ahead of [trackIndex].
   int _countVulnerableTargetsAhead(
     GameState state,
     int trackIndex,
-    int myPlayerIndex,
+    int myOwnerIdx,
   ) {
     final board = state.boardConfig;
     final trackLen = board.mainTrackLength;
     var targets = 0;
 
     for (final other in state.tokens) {
-      if (other.playerIndex == myPlayerIndex) continue;
+      if (!_isHostile(state, myOwnerIdx, other.playerIndex)) continue;
       if (other.isSafe(board)) continue;
       final otherTrack = other.trackIndex(board);
       if (otherTrack == null) continue;

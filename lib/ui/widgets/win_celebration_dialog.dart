@@ -6,23 +6,116 @@ import '../../theme/arena_theme.dart';
 
 enum WinAction { playAgain, home, inspectFairness }
 
-/// Visual Winner Podium screen/modal presenting 1st/2nd/3rd podium pillars
-/// with avatars, full standings stats, Rematch button, and Fairness log link.
+class PodiumEntry {
+  const PodiumEntry({
+    required this.player,
+    required this.statLine,
+    this.isWinner = false,
+  });
+
+  final PlayerConfig player;
+  final String statLine;
+  final bool isWinner;
+}
+
+/// Unified Winner Podium dialog supporting Ludo FFA, Ludo Team 2v2, and
+/// Snakes & Ladders with visual 1st/2nd/3rd pillars, avatars, and Rematch.
 class WinCelebrationDialog extends StatelessWidget {
   const WinCelebrationDialog({
     super.key,
-    required this.state,
+    required this.title,
+    required this.bannerText,
+    required this.bannerColor,
+    required this.entries,
     required this.strings,
   });
 
-  final GameState state;
+  factory WinCelebrationDialog.fromLudo({
+    Key? key,
+    required GameState state,
+    required AppStrings strings,
+  }) {
+    final isTeam = state.modeConfig.isTeamMode && state.winningTeamId != null;
+    final winner = state.winner ?? state.players.first;
+    final bannerColor = isTeam
+        ? (state.winningTeamId == 0 ? ArenaColors.gold : ArenaColors.blue)
+        : Color(winner.color.primaryHex);
+
+    final entries = <PodiumEntry>[];
+    for (var rankIdx = 0; rankIdx < state.rankings.length; rankIdx++) {
+      final pIdx = state.rankings[rankIdx];
+      final player = state.players[pIdx];
+      final stats = state.statsByPlayer[pIdx];
+      final finished = state.finishedCountForPlayer(pIdx);
+      final isWinningRow = isTeam
+          ? player.teamId == state.winningTeamId
+          : rankIdx == 0;
+
+      entries.add(
+        PodiumEntry(
+          player: player,
+          isWinner: isWinningRow,
+          statLine:
+              '$finished/${state.modeConfig.tokensToWin} • '
+              '${strings.capturesShort} ${stats.capturesMade} • '
+              '${strings.sixesShort} ${stats.sixesRolled}',
+        ),
+      );
+    }
+
+    return WinCelebrationDialog(
+      key: key,
+      title: isTeam ? strings.teamVictory : strings.victory,
+      bannerText: isTeam
+          ? strings.teamWinnerBanner(state.winningTeamId!)
+          : '${winner.avatar}  ${strings.winnerBanner(winner.name)}',
+      bannerColor: bannerColor,
+      entries: entries,
+      strings: strings,
+    );
+  }
+
+  factory WinCelebrationDialog.fromSnakes({
+    Key? key,
+    required SnakesLaddersState state,
+    required AppStrings strings,
+  }) {
+    final winner = state.winner ?? state.players.first;
+    final entries = <PodiumEntry>[];
+    for (var rankIdx = 0; rankIdx < state.rankings.length; rankIdx++) {
+      final pIdx = state.rankings[rankIdx];
+      final player = state.players[pIdx];
+      final sq = state.positions[pIdx];
+      entries.add(
+        PodiumEntry(
+          player: player,
+          isWinner: rankIdx == 0,
+          statLine:
+              '${strings.squareLabel(sq)} • '
+              '${strings.laddersShort} ${state.laddersClimbed[pIdx]} • '
+              '${strings.snakesShort} ${state.snakesHit[pIdx]}',
+        ),
+      );
+    }
+
+    return WinCelebrationDialog(
+      key: key,
+      title: strings.victory,
+      bannerText: '${winner.avatar}  ${strings.winnerBanner(winner.name)}',
+      bannerColor: Color(winner.color.primaryHex),
+      entries: entries,
+      strings: strings,
+    );
+  }
+
+  final String title;
+  final String bannerText;
+  final Color bannerColor;
+  final List<PodiumEntry> entries;
   final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
-    final winner = state.winner ?? state.players.first;
-    final winnerColor = Color(winner.color.primaryHex);
-
     return Dialog(
       backgroundColor: ArenaColors.navySurface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
@@ -38,11 +131,11 @@ class WinCelebrationDialog extends StatelessWidget {
             const Icon(
               Icons.emoji_events_rounded,
               color: ArenaColors.goldLight,
-              size: 44,
+              size: 46,
             ),
             const SizedBox(height: 6),
             Text(
-              strings.victory,
+              title,
               style: const TextStyle(
                 color: ArenaColors.goldLight,
                 fontSize: 24,
@@ -54,12 +147,13 @@ class WinCelebrationDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: winnerColor.withValues(alpha: 0.22),
+                color: bannerColor.withValues(alpha: 0.24),
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: winnerColor, width: 1.3),
+                border: Border.all(color: bannerColor, width: 1.3),
               ),
               child: Text(
-                '${winner.avatar}  ${strings.winnerBanner(winner.name)}',
+                bannerText,
+                textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: ArenaColors.textPrimary,
                   fontSize: 14,
@@ -68,10 +162,7 @@ class WinCelebrationDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-
-            // Visual 2nd - 1st - 3rd Podium Pillars!
-            _PodiumRow(state: state),
-
+            _PodiumRow(entries: entries),
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerLeft,
@@ -86,25 +177,23 @@ class WinCelebrationDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            ...List.generate(state.rankings.length, (rankIdx) {
-              final pIdx = state.rankings[rankIdx];
-              final player = state.players[pIdx];
-              final stats = state.statsByPlayer[pIdx];
+            ...List.generate(entries.length, (rankIdx) {
+              final entry = entries[rankIdx];
+              final player = entry.player;
               final color = Color(player.color.primaryHex);
-              final finished = state.finishedCountForPlayer(pIdx);
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
-                  color: rankIdx == 0
+                  color: entry.isWinner
                       ? ArenaColors.navyElevated
                       : ArenaColors.navyBg,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: rankIdx == 0
-                        ? ArenaColors.gold.withValues(alpha: 0.7)
+                    color: entry.isWinner
+                        ? ArenaColors.gold.withValues(alpha: 0.75)
                         : ArenaColors.navyBorder.withValues(alpha: 0.5),
                   ),
                 ),
@@ -115,7 +204,7 @@ class WinCelebrationDialog extends StatelessWidget {
                       child: Text(
                         '#${rankIdx + 1}',
                         style: TextStyle(
-                          color: rankIdx == 0
+                          color: entry.isWinner
                               ? ArenaColors.goldLight
                               : ArenaColors.textMuted,
                           fontWeight: FontWeight.w900,
@@ -150,12 +239,10 @@ class WinCelebrationDialog extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '$finished/${state.modeConfig.tokensToWin} • '
-                      '${strings.capturesShort} ${stats.capturesMade} • '
-                      '${strings.sixesShort} ${stats.sixesRolled}',
+                      entry.statLine,
                       style: const TextStyle(
                         color: ArenaColors.textMuted,
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -209,18 +296,16 @@ class WinCelebrationDialog extends StatelessWidget {
 }
 
 class _PodiumRow extends StatelessWidget {
-  const _PodiumRow({required this.state});
+  const _PodiumRow({required this.entries});
 
-  final GameState state;
+  final List<PodiumEntry> entries;
 
   @override
   Widget build(BuildContext context) {
-    final rankings = state.rankings;
-    if (rankings.isEmpty) return const SizedBox.shrink();
-
-    final first = state.players[rankings[0]];
-    final second = rankings.length > 1 ? state.players[rankings[1]] : null;
-    final third = rankings.length > 2 ? state.players[rankings[2]] : null;
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final first = entries[0].player;
+    final second = entries.length > 1 ? entries[1].player : null;
+    final third = entries.length > 2 ? entries[2].player : null;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,

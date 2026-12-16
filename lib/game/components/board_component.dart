@@ -7,11 +7,23 @@ import '../../engine/engine.dart';
 import '../../theme/arena_theme.dart';
 import 'board_geometry.dart';
 
-/// Bright, high-contrast 15x15 Ludo board framed in Ludo Arena's navy & gold.
-///
-/// Features patterned colored home yards, clear home-entry arrows, crisp safe
-/// stars, last-move cell highlights, and animated path-preview dots when a
-/// human selects a movable token.
+/// Visual preview descriptor for a legal move's hop path & destination cell.
+class MovePreviewVisual {
+  const MovePreviewVisual({
+    required this.pathCoords,
+    required this.color,
+    required this.isCapture,
+  });
+
+  final List<GridCoord> pathCoords;
+  final Color color;
+  final bool isCapture;
+}
+
+/// Bright, high-contrast 15x15 Ludo board framed in a refined brushed-gold
+/// royal bezel matching `assets/logo.png`, with patterned corner yards,
+/// colored home-entry arrows, crisp safe stars, last-move highlights, and
+/// live destination preview dots for all legal moves.
 class BoardComponent extends Component {
   BoardComponent({required this.geometry});
 
@@ -24,18 +36,12 @@ class BoardComponent extends Component {
   GridCoord? lastMoveTo;
   Color? lastMoveColor;
 
-  // Path preview dots when a token is selected.
-  List<GridCoord> previewPathCoords = const [];
-  Color? previewColor;
-  bool previewIsCapture = false;
+  // All legal move destination previews shown while human is choosing a token.
+  List<MovePreviewVisual> previewMoves = const [];
 
   double _pulseTime = 0;
 
   final Paint _frameFillPaint = Paint()..color = ArenaColors.navyDeep;
-  final Paint _goldBorderPaint = Paint()
-    ..color = ArenaColors.gold
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2.6;
   final Paint _cellFillPaint = Paint()..color = const Color(0xFFFAF8F2);
   final Paint _cellStrokePaint = Paint()
     ..color = const Color(0xFFAEBCCB)
@@ -52,7 +58,7 @@ class BoardComponent extends Component {
   @override
   void update(double dt) {
     super.update(dt);
-    _pulseTime += dt * 3.8;
+    _pulseTime += dt * 4.2;
   }
 
   @override
@@ -66,21 +72,60 @@ class BoardComponent extends Component {
       g.boardSide,
     );
 
-    // Sleek royal navy + brushed gold bezel.
-    const bezelPad = 3.5;
+    // Refined luxury navy + layered metallic gold bezel matching assets/logo.png.
+    const bezelPad = 5.0;
+    final outerRect = boardRect.inflate(bezelPad);
     final outerRRect = RRect.fromRectAndRadius(
-      boardRect.inflate(bezelPad),
-      const Radius.circular(11),
+      outerRect,
+      const Radius.circular(13),
     );
+    // Deep shadow beneath board frame.
+    canvas.drawRRect(
+      outerRRect.shift(const Offset(0, 3.5)),
+      Paint()..color = const Color(0x88030812),
+    );
+    // Navy chassis.
     canvas.drawRRect(outerRRect, _frameFillPaint);
-    canvas.drawRRect(outerRRect, _goldBorderPaint);
+    // Outer brushed metallic gold trim.
+    canvas.drawRRect(
+      outerRRect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            ArenaColors.goldLight,
+            ArenaColors.gold,
+            ArenaColors.goldDark,
+            ArenaColors.goldLight,
+          ],
+          stops: [0.0, 0.35, 0.7, 1.0],
+        ).createShader(outerRect)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2,
+    );
+    // Subtle inner gold pinstripe + corner rivets.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(boardRect.inflate(1.2), const Radius.circular(9)),
+      Paint()
+        ..color = ArenaColors.gold.withValues(alpha: 0.48)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9,
+    );
+    for (final pt in [
+      Offset(outerRect.left + 4.5, outerRect.top + 4.5),
+      Offset(outerRect.right - 4.5, outerRect.top + 4.5),
+      Offset(outerRect.left + 4.5, outerRect.bottom - 4.5),
+      Offset(outerRect.right - 4.5, outerRect.bottom - 4.5),
+    ]) {
+      canvas.drawCircle(pt, 2.0, Paint()..color = ArenaColors.goldLight);
+    }
 
     canvas.save();
     canvas.clipRRect(
       RRect.fromRectAndRadius(boardRect, const Radius.circular(8)),
     );
 
-    // Crisp bright pearl-white board base.
     canvas.drawRect(boardRect, _cellFillPaint);
 
     // 1) Main 52-cell perimeter track.
@@ -158,8 +203,8 @@ class BoardComponent extends Component {
     // 5) Last-move subtle cell highlight.
     _drawLastMoveHighlight(canvas);
 
-    // 6) Selected token path-preview dots & destination indicator.
-    _drawPathPreview(canvas);
+    // 6) Live destination preview dots & target rings for all legal moves.
+    _drawPathPreviews(canvas);
 
     canvas.restore();
   }
@@ -176,7 +221,6 @@ class BoardComponent extends Component {
     final origin = slot.yardOrigin!;
     final yardRect = g.spanRect(origin.x, origin.y, 6, 6);
 
-    // Saturated colored yard gradient.
     final yardPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
@@ -188,15 +232,17 @@ class BoardComponent extends Component {
       ).createShader(yardRect);
     canvas.drawRect(yardRect, yardPaint);
 
-    // Subtle geometric diagonal pattern across the colored yard frame.
+    // Subtle geometric diagonal lattice inside the colored yard frame.
     canvas.save();
     canvas.clipRect(yardRect);
     final patternPaint = Paint()
-      ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.08)
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.085)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.1;
     final step = g.cellSize * 0.75;
-    for (var d = -yardRect.height; d < yardRect.width + yardRect.height; d += step) {
+    for (var d = -yardRect.height;
+        d < yardRect.width + yardRect.height;
+        d += step) {
       canvas.drawLine(
         Offset(yardRect.left + d, yardRect.top),
         Offset(yardRect.left + d - yardRect.height, yardRect.bottom),
@@ -210,16 +256,16 @@ class BoardComponent extends Component {
     }
     canvas.restore();
 
-    // Crisp bright white inner sanctuary box framed in gold (classic high-contrast look).
-    final inset = g.cellSize * 0.85;
+    // Bright pearl-white inner sanctuary framed in brushed gold.
+    final inset = g.cellSize * 0.84;
     final innerRect = yardRect.deflate(inset);
     final innerRRect = RRect.fromRectAndRadius(
       innerRect,
-      Radius.circular(g.cellSize * 0.34),
+      Radius.circular(g.cellSize * 0.36),
     );
     canvas.drawRRect(
-      innerRRect.shift(const Offset(0, 1.5)),
-      Paint()..color = const Color(0x33040A14),
+      innerRRect.shift(const Offset(0, 1.8)),
+      Paint()..color = const Color(0x38040A14),
     );
     canvas.drawRRect(innerRRect, Paint()..color = const Color(0xFFFDFBF7));
     canvas.drawRRect(
@@ -227,12 +273,11 @@ class BoardComponent extends Component {
       Paint()
         ..color = isCurrentTurn
             ? ArenaColors.gold
-            : ArenaColors.gold.withValues(alpha: 0.55)
+            : ArenaColors.gold.withValues(alpha: 0.60)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isCurrentTurn ? 2.2 : 1.2,
+        ..strokeWidth = isCurrentTurn ? 2.4 : 1.3,
     );
 
-    // Pulsing gold border around active player's yard.
     if (isCurrentTurn) {
       final pulse = 0.5 + 0.5 * math.sin(_pulseTime);
       canvas.drawRect(
@@ -240,7 +285,7 @@ class BoardComponent extends Component {
         Paint()
           ..color = ArenaColors.goldLight.withValues(alpha: 0.45 + pulse * 0.5)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6 + pulse * 1.4,
+          ..strokeWidth = 2.6 + pulse * 1.5,
       );
     }
 
@@ -259,7 +304,7 @@ class BoardComponent extends Component {
         offset,
         socketRadius * 0.78,
         Paint()
-          ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.22)
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.24)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.4,
       );
@@ -276,11 +321,6 @@ class BoardComponent extends Component {
 
   void _drawHomeEntryArrows(Canvas canvas, BoardConfig board) {
     final g = geometry;
-    // Turn cells on standard 4-player 15x15 board:
-    // Red (0,7) -> right (0 rad)
-    // Green (7,0) -> down (pi/2 rad)
-    // Yellow (14,7) -> left (pi rad)
-    // Blue (7,14) -> up (-pi/2 rad)
     const entries = [
       (0, 7, 0.0, 0),
       (7, 0, math.pi / 2, 1),
@@ -301,7 +341,7 @@ class BoardComponent extends Component {
       final arrowPaint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.1
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
 
@@ -358,7 +398,6 @@ class BoardComponent extends Component {
       );
     }
 
-    // Royal navy + gold center crown medallion.
     final medRadius = g.cellSize * 0.50;
     canvas.drawCircle(
       Offset(cx, cy),
@@ -371,7 +410,7 @@ class BoardComponent extends Component {
       Paint()
         ..color = ArenaColors.gold
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
+        ..strokeWidth = 2.0,
     );
     _drawStarPath(
       canvas,
@@ -390,8 +429,8 @@ class BoardComponent extends Component {
       final center = g.centerOf(lastMoveFrom!);
       canvas.drawCircle(
         Offset(center.x, center.y),
-        g.cellSize * 0.22,
-        Paint()..color = color.withValues(alpha: 0.26),
+        g.cellSize * 0.20,
+        Paint()..color = color.withValues(alpha: 0.24),
       );
     }
     if (lastMoveTo != null) {
@@ -415,58 +454,58 @@ class BoardComponent extends Component {
     }
   }
 
-  void _drawPathPreview(Canvas canvas) {
-    if (previewPathCoords.isEmpty) return;
+  void _drawPathPreviews(Canvas canvas) {
+    if (previewMoves.isEmpty) return;
     final g = geometry;
-    final accent = previewColor ?? ArenaColors.gold;
     final pulse = 0.5 + 0.5 * math.sin(_pulseTime * 1.4);
 
-    // Dotted trail on intermediate hop cells.
-    for (var i = 0; i < previewPathCoords.length - 1; i++) {
-      final c = g.centerOf(previewPathCoords[i]);
-      final offset = Offset(c.x, c.y);
-      final dotR = g.cellSize * (0.16 + 0.03 * math.sin(_pulseTime * 1.5 - i * 0.6));
+    // Track drawn destination cells so overlapping moves don't double-paint heavily.
+    final drawnDestinations = <GridCoord>{};
+
+    for (final preview in previewMoves) {
+      if (preview.pathCoords.isEmpty) continue;
+      final accent = preview.color;
+
+      // Subtle intermediate hop dots.
+      for (var i = 0; i < preview.pathCoords.length - 1; i++) {
+        final c = g.centerOf(preview.pathCoords[i]);
+        final offset = Offset(c.x, c.y);
+        final dotR = g.cellSize * 0.12;
+        canvas.drawCircle(
+          offset,
+          dotR,
+          Paint()..color = accent.withValues(alpha: 0.55),
+        );
+      }
+
+      // Crisp pulsing destination dot + ring on the landing square.
+      final destCoord = preview.pathCoords.last;
+      if (!drawnDestinations.add(destCoord)) continue;
+      final dest = g.centerOf(destCoord);
+      final destOffset = Offset(dest.x, dest.y);
+      final targetColor = preview.isCapture ? ArenaColors.danger : accent;
+      final ringR = g.cellSize * (0.34 + pulse * 0.10);
+
       canvas.drawCircle(
-        offset,
-        dotR * 1.45,
-        Paint()..color = accent.withValues(alpha: 0.25),
+        destOffset,
+        ringR,
+        Paint()..color = targetColor.withValues(alpha: 0.22 + pulse * 0.18),
       );
       canvas.drawCircle(
-        offset,
-        dotR,
-        Paint()..color = accent.withValues(alpha: 0.92),
+        destOffset,
+        ringR,
+        Paint()
+          ..color = targetColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4,
       );
       canvas.drawCircle(
-        offset,
-        dotR * 0.45,
-        Paint()..color = const Color(0xFFFFFFFF),
+        destOffset,
+        g.cellSize * 0.14,
+        Paint()
+          ..color = preview.isCapture ? ArenaColors.danger : ArenaColors.goldLight,
       );
     }
-
-    // Pulsing destination cell beacon (red crosshair ring if capture!).
-    final dest = g.centerOf(previewPathCoords.last);
-    final destOffset = Offset(dest.x, dest.y);
-    final targetColor = previewIsCapture ? ArenaColors.danger : accent;
-    final ringR = g.cellSize * (0.36 + pulse * 0.10);
-
-    canvas.drawCircle(
-      destOffset,
-      ringR,
-      Paint()..color = targetColor.withValues(alpha: 0.22 + pulse * 0.16),
-    );
-    canvas.drawCircle(
-      destOffset,
-      ringR,
-      Paint()
-        ..color = targetColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4,
-    );
-    canvas.drawCircle(
-      destOffset,
-      g.cellSize * 0.14,
-      Paint()..color = previewIsCapture ? ArenaColors.danger : ArenaColors.goldLight,
-    );
   }
 
   void _drawStarCell(Canvas canvas, Rect rect) {

@@ -3,6 +3,7 @@ class GameMove {
   const GameMove({
     required this.tokenId,
     required this.playerIndex,
+    required this.tokenOwnerIndex,
     required this.fromProgress,
     required this.toProgress,
     required this.diceValue,
@@ -15,7 +16,14 @@ class GameMove {
   });
 
   final String tokenId;
+
+  /// Player executing this turn (may differ from [tokenOwnerIndex] in Team 2v2
+  /// when a finished player controls their partner's remaining tokens).
   final int playerIndex;
+
+  /// Seat that owns [tokenId].
+  final int tokenOwnerIndex;
+
   final int fromProgress;
   final int toProgress;
   final int diceValue;
@@ -29,9 +37,10 @@ class GameMove {
   final List<int> stepPath;
 
   bool get isCapture => capturedTokenIds.isNotEmpty;
+  bool get isPartnerMove => playerIndex != tokenOwnerIndex;
 
   @override
   String toString() =>
       'GameMove($tokenId: $fromProgress->$toProgress, dice=$diceValue, '
-      'captures=${capturedTokenIds.length}, home=$reachesHome)';
+      'captures=${capturedTokenIds.length}, home=$reachesHome, partner=$isPartnerMove)';
 }

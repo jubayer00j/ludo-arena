@@ -22,40 +22,52 @@ class AppStrings {
 
   String get appTitle => _bn ? 'লুডো অ্যারেনা' : 'LUDO ARENA';
   String get tagline => _bn
-      ? 'ন্যায্য ডাইস • স্মার্ট বট • সম্পূর্ণ অফলাইন'
-      : 'Fair Dice • Smart Bots • 100% Offline';
+      ? '১/৬ ন্যায্য ডাইস • স্মার্ট বট • সম্পূর্ণ অফলাইন'
+      : 'True 1/6 Fair Dice • Smart AI • 100% Offline';
 
   // Home screen modes
-  String get vsBotsTitle => _bn ? 'বটদের সাথে খেলুন' : 'Play vs AI Bots';
+  String get vsBotsTitle => _bn ? 'কম্পিউটারের সাথে খেলুন' : 'Play vs Computer';
   String get vsBotsSubtitle => _bn
-      ? '১ জন খেলোয়াড় বনাম ৩ স্মার্ট বট'
-      : '1 Human vs 3 Smart AI Bots';
+      ? '১ জন খেলোয়াড় বনাম ৩ শক্তিশালী বট'
+      : '1 Human vs 3 Strong AI Bots';
   String get passAndPlayTitle => _bn ? 'পাস অ্যান্ড প্লে' : 'Pass & Play';
   String get passAndPlaySubtitle => _bn
       ? 'এক ফোনে ২–৪ জন বন্ধু একসাথে'
       : '2–4 Humans on one phone';
+  String get teamModeTitle => _bn ? 'টিম মোড (২ বনাম ২)' : 'Team Mode (2v2)';
+  String get teamModeSubtitle => _bn
+      ? 'লাল+হলুদ বনাম সবুজ+নীল • সঙ্গীর সাথে জিতুন'
+      : 'Red+Yellow vs Green+Blue • Win together';
   String get quickModeTitle => _bn ? 'কুইক মোড' : 'Quick Mode';
   String get quickModeSubtitle => _bn
       ? 'দ্রুত ম্যাচ • ২টি গুটি ঘরে নিলেই জয়'
       : 'Fast match • First 2 tokens home wins';
+  String get snakesLaddersTitle => _bn ? 'সাপ-লুডু' : 'Snakes & Ladders';
+  String get snakesLaddersSubtitle => _bn
+      ? '১০×১০ বোর্ড • মই বেয়ে উঠুন, সাপ এড়িয়ে ১০০-এ পৌঁছান'
+      : '10×10 Classic • Climb ladders, dodge snakes to 100';
 
   String get offlineFairFooter => _bn
-      ? 'ক্রিপ্টোগ্রাফিক ন্যায্য ডাইস • কোনো বিজ্ঞাপন নেই • অফলাইন'
-      : 'Cryptographic Fair Dice • Zero Ads • Offline Ready';
+      ? 'ক্রিপ্টোগ্রাফিক ১/৬ ন্যায্য ডাইস • বিজ্ঞাপনমুক্ত • অফলাইন'
+      : 'Cryptographic 1/6 Fair Dice • Zero Ads • 100% Offline';
 
   // Mode Select screen & Player Profile Editor
   String get matchSetup => _bn ? 'ম্যাচ সেটআপ' : 'Match Setup';
+  String get snakesSetup => _bn ? 'সাপ-লুডু সেটআপ' : 'Snakes & Ladders Setup';
   String get ruleset => _bn ? 'খেলার নিয়ম' : 'Ruleset';
   String get classic => _bn ? 'ক্লাসিক' : 'Classic';
   String get classicDesc => _bn ? '৪টি গুটি ঘরে' : '4 tokens home';
   String get quick => _bn ? 'কুইক' : 'Quick';
-  String get quickDesc => _bn ? '১টি শুরুতে বাইরে, ২টিতে জয়' : '1 out, 2 to win';
+  String get quickDesc => _bn ? '১টি বাইরে, ২টিতে জয়' : '1 out, 2 to win';
+  String get team2v2 => _bn ? 'টিম ২×২' : 'Team 2v2';
+  String get team2v2Desc => _bn ? 'সঙ্গীর সাথে জয়' : 'Opposite partners';
+  String get teamGold => _bn ? 'টিম গোল্ড (লাল + হলুদ)' : 'Team Gold (Red + Yellow)';
+  String get teamAzure => _bn ? 'টিম অ্যাজুর (সবুজ + নীল)' : 'Team Azure (Green + Blue)';
+  String get teamGoldShort => _bn ? 'টিম ১' : 'T1';
+  String get teamAzureShort => _bn ? 'টিম ২' : 'T2';
   String get playersCount => _bn ? 'খেলোয়াড় সংখ্যা' : 'Players';
-  String get aiDifficulty => _bn ? 'বট দক্ষতা' : 'AI Difficulty';
-  String get easy => _bn ? 'সহজ' : 'Easy';
-  String get medium => _bn ? 'মাঝারি' : 'Medium';
-  String get hard => _bn ? 'কঠিন' : 'Hard';
-  String get seats => _bn ? 'খেলোয়াড় ও অ্যাভাটার (ট্যাপ করুন)' : 'Players & Avatars (Tap to Edit)';
+  String get seats =>
+      _bn ? 'খেলোয়াড় ও অ্যাভাটার (সম্পাদনায় ট্যাপ করুন)' : 'Players & Avatars (Tap to Edit)';
   String get editPlayer => _bn ? 'খেলোয়াড় সম্পাদনা' : 'Edit Player';
   String get playerNameLabel => _bn ? 'খেলোয়াড়ের নাম' : 'Player Name';
   String get pickAvatar => _bn ? 'অ্যাভাটার বেছে নিন' : 'Choose Avatar';
@@ -70,14 +82,18 @@ class AppStrings {
   // Game screen turn prompts
   String get roll => _bn ? 'চাল' : 'ROLL';
   String get quickBadge => _bn ? 'কুইক • ২টিতে জয়' : 'QUICK • 2 TO WIN';
-  String get classicBadge => _bn ? 'ক্লাসিক লুডো' : 'CLASSIC';
-  String get yourTurnBanner => _bn ? 'আপনার চাল — ডাইসে ট্যাপ করুন' : 'Your turn — Tap your dice';
+  String get classicBadge => _bn ? 'ক্লাসিক লুডো' : 'CLASSIC LUDO';
+  String get teamBadge => _bn ? 'টিম মোড ২×২' : 'TEAM 2V2';
+  String get snakesBadge => _bn ? 'সাপ-লুডু ১০×১০' : 'SNAKES & LADDERS';
+  String get yourTurnBanner =>
+      _bn ? 'আপনার চাল — ডাইসে ট্যাপ করুন' : 'Your turn — Tap your dice';
   String turnPromptRoll(String name) =>
       _bn ? '$name — ডাইসে ট্যাপ করুন' : "$name's turn — Tap dice";
   String turnPromptMove(String name) =>
-      _bn ? '$name — গুটি বেছে নিন' : '$name — Choose a token';
-  String get confirmMovePrompt =>
-      _bn ? 'আবার ট্যাপ করুন বা লক্ষ্যে ট্যাপ করুন' : 'Tap again or tap target to move';
+      _bn ? '$name — গুটিতে ট্যাপ করে চাল দিন' : '$name — Tap a glowing token to move';
+  String playingForPartner(String player, String partner) => _bn
+      ? '$player খেলছে সঙ্গী $partner-এর গুটি!'
+      : '$player is playing for partner $partner!';
   String botThinking(String name) =>
       _bn ? '$name ভাবছে...' : '$name is thinking...';
   String extraTurnSix(String name) =>
@@ -91,6 +107,17 @@ class AppStrings {
       : '$name rolled three 6s — Turn cancelled!';
   String noLegalMoves(String name) =>
       _bn ? '$name — কোনো বৈধ চাল নেই' : '$name — No legal moves';
+
+  // Snakes & Ladders specific prompts
+  String climbedLadder(String name, int from, int to) =>
+      _bn ? '$name মই বেয়ে $from → $to!' : '$name climbed ladder $from → $to!';
+  String bittenBySnake(String name, int from, int to) =>
+      _bn ? '$name সাপে কামড়ে $from → $to!' : '$name slid down snake $from → $to!';
+  String overshotHundred(String name, int need) =>
+      _bn ? '$name — ১০০-এর জন্য ঠিক $need লাগবে' : '$name needs exact $need to finish!';
+  String get laddersShort => _bn ? 'মই' : 'Ladders';
+  String get snakesShort => _bn ? 'সাপ' : 'Snakes';
+  String squareLabel(int sq) => _bn ? 'ঘর $sq' : 'Sq $sq';
 
   // Quick Chat & Emojis
   String get chatTitle => _bn ? 'কুইক চ্যাট ও ইমোজি' : 'Quick Chat & Emojis';
@@ -131,11 +158,13 @@ class AppStrings {
   ];
 
   // Fairness / Dice History
-  String get fairnessTitle => _bn ? 'ন্যায্য ডাইস ইতিহাস' : 'Fair Dice History';
+  String get fairnessTitle => _bn ? 'ন্যায্য ডাইস যাচাই' : 'Fair Dice Verification';
   String get fairnessSubtitle => _bn
-      ? 'শূন্য পক্ষপাত • যাচাইযোগ্য এলোমেলো ফলাফল'
-      : 'Zero bias • Verifiable random outcomes';
-  String get distributionTitle => _bn ? 'ফলাফলের বিন্যাস' : 'Roll Distribution';
+      ? 'সবার জন্য ঠিক ১/৬ সম্ভাবনা • শূন্য পক্ষপাত'
+      : 'Exact 1/6 probability for humans & bots • Unrigged';
+  String get distributionTitle => _bn ? 'মোট ফলাফলের বিন্যাস' : 'Overall Roll Distribution';
+  String get perPlayerStatsTitle =>
+      _bn ? 'প্রতি খেলোয়াড়ের ফলাফল (১–৬)' : 'Per-Player Counts (Faces 1–6)';
   String get recentRollsTitle => _bn ? 'সাম্প্রতিক চালসমূহ' : 'Recent Rolls';
   String get noRollsYet => _bn ? 'এখনও কোনো চাল হয়নি' : 'No rolls recorded yet';
   String get tripleSixTag => _bn ? '৩×৬ বাতিল' : '3×6 CANCELLED';
@@ -146,14 +175,18 @@ class AppStrings {
   String get restart => _bn ? 'নতুন করে শুরু' : 'Restart Match';
   String get quitHome => _bn ? 'হোম স্ক্রিনে ফিরুন' : 'Quit to Home';
   String get victory => _bn ? 'বিজয়ী!' : 'CHAMPION!';
+  String get teamVictory => _bn ? 'টিম বিজয়ী!' : 'TEAM VICTORY!';
   String winnerBanner(String name) =>
       _bn ? '$name ম্যাচ জিতেছে!' : '$name wins the Arena!';
+  String teamWinnerBanner(int teamId) => teamId == 0
+      ? (_bn ? 'টিম গোল্ড (লাল + হলুদ) জয়ী!' : 'Team Gold (Red + Yellow) Wins!')
+      : (_bn ? 'টিম অ্যাজুর (সবুজ + নীল) জয়ী!' : 'Team Azure (Green + Blue) Wins!');
   String get podiumRankings => _bn ? 'ফলাফল তালিকা' : 'Final Standings';
   String get rematch => _bn ? 'রিম্যাচ খেলুন' : 'Rematch';
   String get home => _bn ? 'হোম' : 'Home';
-  String get viewFairness => _bn ? 'ডাইস ইতিহাস দেখুন' : 'Verify Dice Fairness';
+  String get viewFairness => _bn ? 'ডাইস ন্যায্যতা যাচাই' : 'Verify Dice Fairness';
   String get capturesShort => _bn ? 'কাটা' : 'Captures';
-  String get sixesShort => _bn ? '৬ সংখ্যা' : 'Sixes';
+  String get sixesShort => _bn ? '৬' : '6s';
   String get rollsShort => _bn ? 'চাল' : 'Rolls';
 
   // Settings
@@ -171,10 +204,11 @@ class AppStrings {
       ? 'ডাইস চাল ও গুটি কাটার স্পর্শ অনুভূতি'
       : 'Tactile feedback on rolls, captures & finishes';
   String get language => _bn ? 'ভাষা' : 'Language';
-  String get languageDesc => _bn ? 'ইংরেজি বা বাংলা বেছে নিন' : 'Choose English or Bangla';
+  String get languageDesc =>
+      _bn ? 'ইংরেজি বা বাংলা বেছে নিন' : 'Choose English or Bangla';
   String get fairnessPromiseTitle =>
-      _bn ? 'কেন লুডো অ্যারেনা ন্যায্য?' : 'Why Ludo Arena Is Fair';
+      _bn ? 'কেন লুডো অ্যারেনা ১০০% ন্যায্য?' : '100% Fair Dice Guarantee';
   String get fairnessPromiseBody => _bn
-      ? 'অন্যান্য লুডো অ্যাপের মতো এখানে কোনো সাজানো ডাইস নেই। প্রতিটি চাল অ্যান্ড্রয়েডের ক্রিপ্টোগ্রাফিক Random.secure() দ্বারা তৈরি হয় এবং আপনি খেলার যেকোনো সময় ডাইস ইতিহাস যাচাই করতে পারবেন।'
-      : 'Unlike rigged Ludo apps, every roll is generated by Android OS cryptographic Random.secure() with zero bot bias or rubber-banding. Open the live Dice History panel during any match to verify distribution in real time.';
+      ? 'মানুষ হোক বা বট—প্রতিটি চাল ঠিক ১/৬ সম্ভাবনায় অ্যান্ড্রয়েডের ক্রিপ্টোগ্রাফিক Random.secure() দিয়ে তৈরি হয়। বট কখনোই ডাইসের ফলাফল প্রভাবিত করতে পারে না। খেলার যেকোনো সময় প্রতি খেলোয়াড়ের ১–৬ পরিসংখ্যান যাচাই করুন।'
+      : 'Every single roll for both humans and bots has an exact 1/6 probability powered by OS cryptographic Random.secure(). AI never influences dice rolls. Inspect per-player 1–6 roll distributions live at any time.';
 }

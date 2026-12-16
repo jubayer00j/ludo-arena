@@ -1,5 +1,6 @@
 export 'ai/ludo_ai.dart';
 export 'ludo_engine.dart';
+export 'snakes_ladders_engine.dart';
 export 'models/board_config.dart';
 export 'models/dice.dart';
 export 'models/game_event.dart';

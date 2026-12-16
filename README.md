@@ -15,22 +15,22 @@ A fast, fair, ad-free Android Ludo game built with **Flutter + Flame**, crafted 
   - **Exact roll required** to finish in the center home sanctuary.
   - Token capture on non-safe squares sends opponent tokens back to yard with burst particles & retreat animation.
 - **Game Modes**:
-  - **Play vs AI Bots**: 1 Human vs 1–3 smart AI bots (default 1 Human + 3 Bots).
+  - **Play vs Computer**: 1 Human vs 3 strong AI bots (always playing at peak tactical strength — no difficulty tiers).
+  - **Team Mode (2v2)**: Opposite corners partner (Red + Yellow vs Green + Blue); teammates cannot capture each other, share cells safely, and a finished partner keeps playing with their teammate's remaining tokens until both finish. Works with any mix of humans & bots.
   - **Pass & Play (Local Multiplayer)**: 2–4 humans on a single phone (or any custom mix of humans & bots).
   - **Quick Mode**: Fast-paced match where 1 token starts deployed and the first player to get **2 tokens home** wins.
-- **Smart AI Bots (3 Difficulty Levels)**:
-  - **Easy**: Casual play for relaxed matches.
-  - **Medium**: Balanced heuristic play (captures, safe cells, home sprint).
-  - **Hard**: Tactical threat & strike-zone analysis, high-value capture prioritization, danger escape, safe-square shelter, stalking, and race optimization.
+  - **Snakes & Ladders (10×10)**: Full separate classic mode for 2–4 players (humans/bots) with procedural ladders, wavy snakes, exact roll to reach 100, map-pin tokens, per-player dice, chat/emojis, and sounds.
+- **Strong Tactical AI**: Evaluates captures weighted by victim progress, strike-zone threats, danger escapes, safe-square shelter, stalking, home sprints, and teammate awareness in 2v2 — without ever influencing dice rolls.
 - **Data-Driven 5–6 Player Ready Architecture**:
   - `BoardConfig` drives track geometry, slot colors, safe indices, home columns, and player counts — includes both `BoardConfig.standard4Player` and `BoardConfig.hexagonal6Player()` tested with the exact same `LudoEngine`.
 
 ### Verifiable Fair Dice
-- **Cryptographic RNG**: Uses Dart/Android `Random.secure()` (OS CSPRNG) with zero rubber-banding or bot rigging.
-- **Live Dice History & Fairness Panel**: Accessible at any moment during a match or on the victory podium, displaying the RNG algorithm badge, real-time 1–6 roll distribution histogram vs. expected 16.7%, and full chronological roll log.
+- **Exact 1/6 Cryptographic RNG**: Uses Dart/Android `Random.secure()` (OS CSPRNG) equally for humans and bots — zero rubber-banding, zero bot rigging.
+- **Live Fairness Verification Panel**: Accessible during any Ludo or Snakes & Ladders match (and on the victory podium), showing the RNG badge, overall 1–6 distribution histogram, a **per-player 1–6 face count breakdown table**, and the full chronological roll log.
 
 ### Design, Audio & Accessibility
-- **Ludo-King-Grade Layout, Navy & Gold Identity**: Full-width bright 15×15 board with patterned corner yards, colored home-entry arrows, last-move highlights, and path-preview dots over a patterned navy-gold arena backdrop sampled from `assets/logo.png`.
+- **Premium Navy & Gold Identity**: Animated starlight Home screen, glossy metallic gold buttons, smooth fade-slide transitions, and full-width bright boards framed in brushed metallic gold trim with corner rivets matching `assets/logo.png`.
+- **One-Tap Move & Clear Highlights**: Simultaneous destination preview dots appear as soon as you roll; movable pins bounce strongly with a dual golden halo and scale-up while non-movable pins dim, and a **single tap** executes the move immediately.
 - **Per-Player Corner Dice & Avatars**: Each corner hosts its own Player Avatar, Name, progress pips, and dedicated Dice that glows and pulses only on that player's turn. Tap any player row in Match Setup to customize name & avatar (persisted between sessions).
 - **Map-Pin Tokens (Guti)**: 3D glossy map-pin tokens with white rim, pointed tail, gentle bounce halo when movable, side-by-side multi-token cell arrangement, cell-by-cell hop arcs, and spinning capture return flights.
 - **In-Game Quick Chat & Bot Reactions**: Send localized quick phrases and funny emojis that pop up as speech bubbles above your avatar; bots react with emojis on captures, getting captured, and finishing tokens.

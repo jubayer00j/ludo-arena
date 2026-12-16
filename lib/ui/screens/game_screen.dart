@@ -17,9 +17,10 @@ import '../widgets/pause_dialog.dart';
 import '../widgets/player_corner_dock.dart';
 import '../widgets/win_celebration_dialog.dart';
 
-/// Full-width competitive Ludo match screen featuring per-player corner dice
-/// beside each player's avatar, patterned navy-gold backdrop, path preview
-/// selection, quick chat + emoji speech bubbles, bot reactions, and podium.
+/// Full-width competitive Ludo match screen featuring per-player corner dice,
+/// one-tap immediate token movement with simultaneous destination preview dots,
+/// strong movable highlight with dimmed non-movable tokens, Team 2v2 support,
+/// quick chat + bot emoji reactions, and live per-player fairness verification.
 class GameScreen extends StatefulWidget {
   const GameScreen({
     super.key,
@@ -50,11 +51,7 @@ class _GameScreenState extends State<GameScreen> {
   bool _isPaused = false;
   int _matchGeneration = 0;
 
-  // Per-player displayed dice face & selected token preview state.
   final Map<int, int> _lastDiceByPlayer = {};
-  GameMove? _selectedPreviewMove;
-
-  // Active speech bubbles per playerIndex + auto-dismiss timers.
   final Map<int, String> _chatBubbles = {};
   final Map<int, Timer> _bubbleTimers = {};
 
@@ -65,7 +62,7 @@ class _GameScreenState extends State<GameScreen> {
   void initState() {
     super.initState();
     _engine = LudoEngine(rng: FairDiceRng());
-    _ai = LudoAi();
+    _ai = const LudoAi();
     _initMatch();
   }
 
@@ -83,7 +80,6 @@ class _GameScreenState extends State<GameScreen> {
     _isRolling = false;
     _isAnimating = false;
     _isPaused = false;
-    _selectedPreviewMove = null;
     _statusToast = null;
     _statusToastColor = null;
     _lastDiceByPlayer.clear();
@@ -101,7 +97,6 @@ class _GameScreenState extends State<GameScreen> {
     _flameGame = LudoFlameGame(
       initialState: _state,
       onTokenTapped: _handleHumanTokenTap,
-      onPreviewTargetTapped: _confirmSelectedPreviewMove,
     );
     _scheduleBotTurnIfNeeded();
   }
@@ -143,10 +138,13 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  void _maybeTriggerBotReactions(GameMove move, GameState before, GameState after) {
+  void _maybeTriggerBotReactions(
+    GameMove move,
+    GameState before,
+    GameState after,
+  ) {
     final mover = after.players[move.playerIndex];
 
-    // Capture reactions: capturer gloats & victim reacts!
     if (move.isCapture) {
       if (mover.isBot && _reactRng.nextDouble() < 0.72) {
         const gloat = ['😈', '🔥', '😎', '💥'];
@@ -170,7 +168,9 @@ class _GameScreenState extends State<GameScreen> {
           break;
         }
       }
-    } else if (move.reachesHome && mover.isBot && _reactRng.nextDouble() < 0.65) {
+    } else if (move.reachesHome &&
+        mover.isBot &&
+        _reactRng.nextDouble() < 0.65) {
       const celebrate = ['🥳', '👏', '😎', '🌟'];
       Future<void>.delayed(const Duration(milliseconds: 260), () {
         _showChatBubble(
@@ -197,14 +197,12 @@ class _GameScreenState extends State<GameScreen> {
 
     setState(() {
       _isRolling = true;
-      _selectedPreviewMove = null;
       _statusToast = null;
     });
-    _flameGame.setSelectedPreview(null);
     widget.haptics.roll();
     unawaited(widget.sound.playDiceRoll());
 
-    await Future<void>.delayed(const Duration(milliseconds: 390));
+    await Future<void>.delayed(const Duration(milliseconds: 380));
     if (!mounted || gen != _matchGeneration) return;
 
     final nextState = _engine.rollDice(_state);
@@ -236,7 +234,7 @@ class _GameScreenState extends State<GameScreen> {
     if (skipped) {
       _setBanner(s.noLegalMoves(rollerName), color: ArenaColors.textMuted);
       _flameGame.syncState(nextState);
-      await Future<void>.delayed(const Duration(milliseconds: 680));
+      await Future<void>.delayed(const Duration(milliseconds: 660));
       if (!mounted || gen != _matchGeneration) return;
       _scheduleBotTurnIfNeeded();
       return;
@@ -246,22 +244,20 @@ class _GameScreenState extends State<GameScreen> {
     final legalMoves = _engine.getLegalMoves(nextState);
     if (nextState.activePlayer.isBot) {
       _flameGame.syncState(nextState);
-      await Future<void>.delayed(const Duration(milliseconds: 340));
+      await Future<void>.delayed(const Duration(milliseconds: 320));
       if (!mounted || gen != _matchGeneration || _isPaused) return;
       final botMove = _ai.chooseMove(
         state: nextState,
         legalMoves: legalMoves,
-        difficulty: nextState.activePlayer.type,
       );
       await _executeMove(botMove);
     } else {
-      final movableIds = legalMoves.map((m) => m.tokenId).toSet();
-      _flameGame.syncState(nextState, movableTokenIds: movableIds);
+      // Highlight all movable tokens strongly, dim non-movable tokens, and
+      // display destination preview dots immediately. One tap executes!
+      _flameGame.syncState(nextState, legalMoves: legalMoves);
 
       if (_isSingleEffectiveChoice(legalMoves)) {
-        // Briefly flash path preview dots so player sees where the auto-move lands.
-        _flameGame.setSelectedPreview(legalMoves.first);
-        await Future<void>.delayed(const Duration(milliseconds: 260));
+        await Future<void>.delayed(const Duration(milliseconds: 240));
         if (!mounted ||
             gen != _matchGeneration ||
             _isPaused ||
@@ -279,6 +275,7 @@ class _GameScreenState extends State<GameScreen> {
     return moves.every((m) => m.isEntryFromYard);
   }
 
+  /// ONE-TAP immediate move — no confirmation second tap required!
   void _handleHumanTokenTap(String tokenId) {
     if (_isPaused ||
         _isRolling ||
@@ -292,38 +289,7 @@ class _GameScreenState extends State<GameScreen> {
     final legalMoves = _engine.getLegalMoves(_state);
     final idx = legalMoves.indexWhere((m) => m.tokenId == tokenId);
     if (idx == -1) return;
-    final tappedMove = legalMoves[idx];
-
-    // If this token is already selected (showing path preview dots), confirm & move!
-    if (_selectedPreviewMove != null &&
-        _selectedPreviewMove!.tokenId == tappedMove.tokenId) {
-      unawaited(_executeMove(tappedMove));
-      return;
-    }
-
-    // Otherwise select this token and display crisp path preview dots + target ring.
-    widget.haptics.tap();
-    unawaited(widget.sound.playTap());
-    setState(() {
-      _selectedPreviewMove = tappedMove;
-      _statusToast = widget.settings.strings.confirmMovePrompt;
-      _statusToastColor = ArenaColors.goldLight;
-    });
-    _flameGame.setSelectedPreview(tappedMove);
-  }
-
-  void _confirmSelectedPreviewMove() {
-    final move = _selectedPreviewMove;
-    if (move == null ||
-        _isPaused ||
-        _isRolling ||
-        _isAnimating ||
-        _state.isGameOver ||
-        _state.phase != TurnPhase.waitingForMove ||
-        !_state.activePlayer.isHuman) {
-      return;
-    }
-    unawaited(_executeMove(move));
+    unawaited(_executeMove(legalMoves[idx]));
   }
 
   Future<void> _executeMove(GameMove move) async {
@@ -334,7 +300,6 @@ class _GameScreenState extends State<GameScreen> {
 
     setState(() {
       _isAnimating = true;
-      _selectedPreviewMove = null;
     });
 
     final nextState = _engine.applyMove(_state, move.tokenId);
@@ -400,7 +365,7 @@ class _GameScreenState extends State<GameScreen> {
 
     final gen = _matchGeneration;
     final botIdx = _state.activePlayerIndex;
-    Future<void>.delayed(const Duration(milliseconds: 450), () {
+    Future<void>.delayed(const Duration(milliseconds: 440), () {
       if (!mounted || gen != _matchGeneration || _isPaused) return;
       if (_state.activePlayerIndex == botIdx &&
           _state.activePlayer.isBot &&
@@ -416,7 +381,6 @@ class _GameScreenState extends State<GameScreen> {
     widget.haptics.tap();
     unawaited(widget.sound.playTap());
 
-    // Determine which human seat is sending: active human if human's turn, else first human.
     var senderIdx = _state.activePlayer.isHuman
         ? _state.activePlayerIndex
         : _state.players.indexWhere((p) => p.isHuman);
@@ -462,20 +426,14 @@ class _GameScreenState extends State<GameScreen> {
   Future<void> _openFairnessSheet() async {
     widget.haptics.tap();
     unawaited(widget.sound.playTap());
-    final s = widget.settings.strings;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DiceHistorySheet(
+      builder: (_) => DiceHistorySheet.fromLudo(
         state: _state,
-        title: s.fairnessTitle,
-        fairnessSubtitle: s.fairnessSubtitle,
-        distributionTitle: s.distributionTitle,
-        recentRollsTitle: s.recentRollsTitle,
-        noRollsYet: s.noRollsYet,
-        tripleSixCancelledLabel: s.tripleSixTag,
+        strings: widget.settings.strings,
       ),
     );
   }
@@ -485,7 +443,7 @@ class _GameScreenState extends State<GameScreen> {
     final action = await showDialog<WinAction>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => WinCelebrationDialog(state: _state, strings: s),
+      builder: (_) => WinCelebrationDialog.fromLudo(state: _state, strings: s),
     );
 
     if (!mounted) return;
@@ -513,6 +471,10 @@ class _GameScreenState extends State<GameScreen> {
     }
     final player = _state.players[pIdx];
     final isActive = !_state.isGameOver && _state.activePlayerIndex == pIdx;
+    final s = widget.settings.strings;
+    final teamBadge = _state.modeConfig.isTeamMode
+        ? (player.teamId == 0 ? s.teamGoldShort : s.teamAzureShort)
+        : null;
 
     return Expanded(
       child: PlayerCornerDock(
@@ -527,6 +489,7 @@ class _GameScreenState extends State<GameScreen> {
         finishedTokens: _state.finishedCountForPlayer(pIdx),
         tokensToWin: _state.modeConfig.tokensToWin,
         chatBubbleText: _chatBubbles[pIdx],
+        badgeLabel: teamBadge,
         onRoll: () => _performDiceRoll(pIdx),
       ),
     );
@@ -543,14 +506,28 @@ class _GameScreenState extends State<GameScreen> {
         final singleHumanMode =
             _state.players.where((p) => p.isHuman).length == 1;
 
+        final partnerControlledIdx =
+            _state.controlledTokenOwnerFor(_state.activePlayerIndex);
+        final playingPartner =
+            partnerControlledIdx != _state.activePlayerIndex;
+
+        final modeBadge = _state.modeConfig.isTeamMode
+            ? s.teamBadge
+            : (_state.modeConfig.isQuick ? s.quickBadge : s.classicBadge);
+
         final turnText = _statusToast ??
-            (activePlayer.isBot
-                ? s.botThinking(activePlayer.name)
-                : (_state.phase == TurnPhase.waitingForMove
-                    ? s.turnPromptMove(activePlayer.name)
-                    : (singleHumanMode
-                        ? s.yourTurnBanner
-                        : s.turnPromptRoll(activePlayer.name))));
+            (playingPartner
+                ? s.playingForPartner(
+                    activePlayer.name,
+                    _state.players[partnerControlledIdx].name,
+                  )
+                : (activePlayer.isBot
+                    ? s.botThinking(activePlayer.name)
+                    : (_state.phase == TurnPhase.waitingForMove
+                        ? s.turnPromptMove(activePlayer.name)
+                        : (singleHumanMode
+                            ? s.yourTurnBanner
+                            : s.turnPromptRoll(activePlayer.name)))));
 
         return PopScope(
           canPop: false,
@@ -565,7 +542,6 @@ class _GameScreenState extends State<GameScreen> {
               child: SafeArea(
                 child: Column(
                   children: [
-                    // Compact Top Utility Bar: Pause, Mode Badge, Chat, Fairness.
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
                       child: Row(
@@ -582,18 +558,16 @@ class _GameScreenState extends State<GameScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: ArenaColors.navySurface
-                                  .withValues(alpha: 0.9),
+                                  .withValues(alpha: 0.92),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: ArenaColors.gold.withValues(alpha: 0.35),
+                                color: ArenaColors.gold.withValues(alpha: 0.40),
                               ),
                             ),
                             child: Text(
-                              _state.modeConfig.isQuick
-                                  ? s.quickBadge
-                                  : s.classicBadge,
+                              modeBadge,
                               style: const TextStyle(
-                                color: ArenaColors.gold,
+                                color: ArenaColors.goldLight,
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.9,
@@ -616,11 +590,11 @@ class _GameScreenState extends State<GameScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: ArenaColors.navySurface
-                                    .withValues(alpha: 0.92),
+                                    .withValues(alpha: 0.94),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color:
-                                      ArenaColors.gold.withValues(alpha: 0.35),
+                                      ArenaColors.gold.withValues(alpha: 0.42),
                                 ),
                               ),
                               child: Row(
@@ -648,7 +622,7 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                     ),
 
-                    // Prominent Turn Indicator Banner.
+                    // Turn Indicator Banner.
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -662,12 +636,17 @@ class _GameScreenState extends State<GameScreen> {
                           vertical: 7,
                         ),
                         decoration: BoxDecoration(
-                          color: ArenaColors.navySurface.withValues(alpha: 0.9),
+                          gradient: LinearGradient(
+                            colors: [
+                              ArenaColors.navyElevated.withValues(alpha: 0.94),
+                              ArenaColors.navySurface.withValues(alpha: 0.94),
+                            ],
+                          ),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: (_statusToastColor ?? activeColor)
-                                .withValues(alpha: 0.72),
-                            width: 1.3,
+                                .withValues(alpha: 0.78),
+                            width: 1.4,
                           ),
                         ),
                         child: Row(
@@ -718,7 +697,7 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                     ),
 
-                    // Full-Width 15x15 Flame Board (expands cleanly without overflowing).
+                    // Full-Width 15x15 Flame Board.
                     Expanded(
                       child: Center(
                         child: AspectRatio(
@@ -777,10 +756,10 @@ class _TopIconButton extends StatelessWidget {
         height: 36,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: ArenaColors.navySurface.withValues(alpha: 0.92),
+          color: ArenaColors.navySurface.withValues(alpha: 0.94),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: ArenaColors.gold.withValues(alpha: 0.35),
+            color: ArenaColors.gold.withValues(alpha: 0.40),
           ),
         ),
         child: Icon(icon, color: ArenaColors.gold, size: 20),

@@ -8,9 +8,10 @@ import 'models/token.dart';
 
 /// Pure, stateless Ludo rules engine with zero Flutter/UI dependencies.
 ///
-/// All board geometry, player slots, safe squares, and victory counts are read
-/// from `BoardConfig` and `GameModeConfig`, making this engine directly reusable
-/// for 5-6 player boards and future online multiplayer servers.
+/// Supports Classic, Quick, Team 2v2 (opposite corners partner, no friendly
+/// captures, finished player plays partner's tokens until both finish), and
+/// 5–6 player data-driven boards. Dice outcomes come strictly from [DiceRng]
+/// with zero AI or player bias.
 class LudoEngine {
   LudoEngine({DiceRng? rng, DateTime Function()? clock})
       : _rng = rng ?? FairDiceRng(),
@@ -32,6 +33,24 @@ class LudoEngine {
         'Player count (${players.length}) must be between 2 and ${board.maxPlayers} '
         'for board ${board.id}.',
       );
+    }
+
+    if (mode.isTeamMode) {
+      if (players.length != 4) {
+        throw ArgumentError('Team 2v2 mode requires exactly 4 players.');
+      }
+      final teamCounts = <int, int>{};
+      for (final p in players) {
+        if (p.teamId == null) {
+          throw ArgumentError('All players in Team 2v2 mode must have a teamId.');
+        }
+        teamCounts[p.teamId!] = (teamCounts[p.teamId!] ?? 0) + 1;
+      }
+      if (teamCounts.length != 2 || teamCounts.values.any((c) => c != 2)) {
+        throw ArgumentError(
+          'Team 2v2 mode requires 2 teams of 2 players each.',
+        );
+      }
     }
 
     final usedSlots = <int>{};
@@ -195,7 +214,8 @@ class LudoEngine {
     );
   }
 
-  /// Returns all legal moves for the active player given the current (or overridden) die value.
+  /// Returns all legal moves for the active player (or their partner's tokens
+  /// if the active player already finished all of their own tokens in Team 2v2).
   List<GameMove> getLegalMoves(GameState state, {int? overrideDice}) {
     if (state.isGameOver) return const [];
     final dice = overrideDice ?? state.lastDiceValue;
@@ -203,10 +223,12 @@ class LudoEngine {
 
     final board = state.boardConfig;
     final pIdx = state.activePlayerIndex;
+    final controlledOwnerIdx = state.controlledTokenOwnerFor(pIdx);
+    final movingTeamOwner = state.players[controlledOwnerIdx];
     final moves = <GameMove>[];
 
     for (final token in state.tokens) {
-      if (token.playerIndex != pIdx) continue;
+      if (token.playerIndex != controlledOwnerIdx) continue;
       final slot = board.slot(token.slotIndex);
       if (token.progress >= slot.finishProgress) continue;
 
@@ -222,7 +244,6 @@ class LudoEngine {
       } else {
         isEntry = false;
         toProgress = token.progress + dice;
-        // Exact roll required to finish.
         if (toProgress > slot.finishProgress) continue;
         stepPath = [
           for (var p = token.progress + 1; p <= toProgress; p++) p,
@@ -242,7 +263,12 @@ class LudoEngine {
       final capturedTokenIds = <String>[];
       if (targetTrackIdx != null && !board.isSafeTrackIndex(targetTrackIdx)) {
         for (final other in state.tokens) {
-          if (other.playerIndex == pIdx) continue;
+          if (other.playerIndex == controlledOwnerIdx) continue;
+          // In Team Mode, teammates NEVER capture each other and share cells safely.
+          if (state.modeConfig.isTeamMode &&
+              movingTeamOwner.isTeammateOf(state.players[other.playerIndex])) {
+            continue;
+          }
           if (other.trackIndex(board) == targetTrackIdx) {
             capturedTokenIds.add(other.id);
           }
@@ -253,6 +279,7 @@ class LudoEngine {
         GameMove(
           tokenId: token.id,
           playerIndex: pIdx,
+          tokenOwnerIndex: controlledOwnerIdx,
           fromProgress: token.progress,
           toProgress: toProgress,
           diceValue: dice,
@@ -286,6 +313,7 @@ class LudoEngine {
     }
     final move = legalMoves[moveIndex];
     final pIdx = state.activePlayerIndex;
+    final ownerIdx = move.tokenOwnerIndex;
     final board = state.boardConfig;
     final mode = state.modeConfig;
     final capturedSet = move.capturedTokenIds.toSet();
@@ -326,84 +354,141 @@ class LudoEngine {
       );
     }
 
-    final finishedCount = updatedTokens
-        .where((t) => t.playerIndex == pIdx && t.isFinished(board))
+    final ownerFinishedCount = updatedTokens
+        .where((t) => t.playerIndex == ownerIdx && t.isFinished(board))
         .length;
 
     if (move.reachesHome) {
-      updatedStats[pIdx] = updatedStats[pIdx].copyWith(
-        tokensFinished: finishedCount,
+      updatedStats[ownerIdx] = updatedStats[ownerIdx].copyWith(
+        tokensFinished: ownerFinishedCount,
       );
       events.add(
         TokenFinishedEvent(
-          playerIndex: pIdx,
+          playerIndex: ownerIdx,
           tokenId: move.tokenId,
-          finishedCount: finishedCount,
+          finishedCount: ownerFinishedCount,
         ),
       );
     }
 
     final updatedRankings = List<int>.from(state.rankings);
-    var playerJustFinished = false;
-    if (finishedCount >= mode.tokensToWin && !updatedRankings.contains(pIdx)) {
-      updatedRankings.add(pIdx);
-      playerJustFinished = true;
+    var ownerJustFinished = false;
+    if (ownerFinishedCount >= mode.tokensToWin &&
+        !updatedRankings.contains(ownerIdx)) {
+      updatedRankings.add(ownerIdx);
+      ownerJustFinished = true;
       events.add(
-        PlayerFinishedEvent(playerIndex: pIdx, rank: updatedRankings.length),
-      );
-    }
-
-    final remainingUnfinished = [
-      for (var i = 0; i < state.players.length; i++)
-        if (!updatedRankings.contains(i)) i,
-    ];
-
-    final matchEnded = (playerJustFinished && mode.endOnFirstWinner) ||
-        remainingUnfinished.length <= 1;
-
-    if (matchEnded) {
-      final interimState = state.copyWith(
-        tokens: List<LudoToken>.unmodifiable(updatedTokens),
-        statsByPlayer: List<PlayerStats>.unmodifiable(updatedStats),
-      );
-
-      remainingUnfinished.sort((a, b) {
-        final finCmp = interimState
-            .finishedCountForPlayer(b)
-            .compareTo(interimState.finishedCountForPlayer(a));
-        if (finCmp != 0) return finCmp;
-        final progCmp = interimState
-            .totalProgressForPlayer(b)
-            .compareTo(interimState.totalProgressForPlayer(a));
-        if (progCmp != 0) return progCmp;
-        final capCmp = updatedStats[b]
-            .capturesMade
-            .compareTo(updatedStats[a].capturesMade);
-        if (capCmp != 0) return capCmp;
-        return a.compareTo(b);
-      });
-
-      final finalRankings = List<int>.unmodifiable([
-        ...updatedRankings,
-        ...remainingUnfinished,
-      ]);
-      events.add(
-        GameOverEvent(
-          winnerIndex: finalRankings.first,
-          rankings: finalRankings,
+        PlayerFinishedEvent(
+          playerIndex: ownerIdx,
+          rank: updatedRankings.length,
         ),
       );
-
-      return interimState.copyWith(
-        phase: TurnPhase.gameOver,
-        rankings: finalRankings,
-        consecutiveSixes: 0,
-        lastEvents: List<GameEvent>.unmodifiable(events),
-      );
     }
 
+    final interimState = state.copyWith(
+      tokens: List<LudoToken>.unmodifiable(updatedTokens),
+      statsByPlayer: List<PlayerStats>.unmodifiable(updatedStats),
+      rankings: List<int>.unmodifiable(updatedRankings),
+    );
+
+    // Team 2v2 victory check: team wins only when BOTH partners finish!
+    if (mode.isTeamMode) {
+      final activeTeamId = state.players[pIdx].teamId!;
+      if (interimState.isTeamFinished(activeTeamId)) {
+        final winners = [
+          for (var i = 0; i < state.players.length; i++)
+            if (state.players[i].teamId == activeTeamId) i,
+        ];
+        // Put the first finisher of the winning team at rank #1.
+        winners.sort((a, b) {
+          final ra = updatedRankings.indexOf(a);
+          final rb = updatedRankings.indexOf(b);
+          if (ra != -1 && rb != -1) return ra.compareTo(rb);
+          return a.compareTo(b);
+        });
+
+        final losers = [
+          for (var i = 0; i < state.players.length; i++)
+            if (state.players[i].teamId != activeTeamId) i,
+        ]..sort((a, b) {
+            final finCmp = interimState
+                .finishedCountForPlayer(b)
+                .compareTo(interimState.finishedCountForPlayer(a));
+            if (finCmp != 0) return finCmp;
+            return interimState
+                .totalProgressForPlayer(b)
+                .compareTo(interimState.totalProgressForPlayer(a));
+          });
+
+        final finalRankings = List<int>.unmodifiable([...winners, ...losers]);
+        events.add(
+          GameOverEvent(
+            winnerIndex: finalRankings.first,
+            rankings: finalRankings,
+            winningTeamId: activeTeamId,
+          ),
+        );
+
+        return interimState.copyWith(
+          phase: TurnPhase.gameOver,
+          rankings: finalRankings,
+          winningTeamId: activeTeamId,
+          consecutiveSixes: 0,
+          lastEvents: List<GameEvent>.unmodifiable(events),
+        );
+      }
+    } else {
+      // Standard FFA victory check.
+      final remainingUnfinished = [
+        for (var i = 0; i < state.players.length; i++)
+          if (!updatedRankings.contains(i)) i,
+      ];
+
+      final matchEnded = (ownerJustFinished && mode.endOnFirstWinner) ||
+          remainingUnfinished.length <= 1;
+
+      if (matchEnded) {
+        remainingUnfinished.sort((a, b) {
+          final finCmp = interimState
+              .finishedCountForPlayer(b)
+              .compareTo(interimState.finishedCountForPlayer(a));
+          if (finCmp != 0) return finCmp;
+          final progCmp = interimState
+              .totalProgressForPlayer(b)
+              .compareTo(interimState.totalProgressForPlayer(a));
+          if (progCmp != 0) return progCmp;
+          final capCmp = updatedStats[b]
+              .capturesMade
+              .compareTo(updatedStats[a].capturesMade);
+          if (capCmp != 0) return capCmp;
+          return a.compareTo(b);
+        });
+
+        final finalRankings = List<int>.unmodifiable([
+          ...updatedRankings,
+          ...remainingUnfinished,
+        ]);
+        events.add(
+          GameOverEvent(
+            winnerIndex: finalRankings.first,
+            rankings: finalRankings,
+          ),
+        );
+
+        return interimState.copyWith(
+          phase: TurnPhase.gameOver,
+          rankings: finalRankings,
+          consecutiveSixes: 0,
+          lastEvents: List<GameEvent>.unmodifiable(events),
+        );
+      }
+    }
+
+    // Determine bonus turn (in Team Mode, a player who just finished their own
+    // last token STILL gets their bonus roll on partner's tokens!).
     ExtraTurnReason? extraTurnReason;
-    if (!playerJustFinished) {
+    final canReceiveBonus = mode.isTeamMode || !ownerJustFinished;
+    if (canReceiveBonus) {
       if (move.isCapture && mode.bonusTurnOnCapture) {
         extraTurnReason = ExtraTurnReason.capture;
       } else if (move.reachesHome && mode.bonusTurnOnFinish) {
@@ -417,24 +502,19 @@ class LudoEngine {
       events.add(
         ExtraTurnGrantedEvent(playerIndex: pIdx, reason: extraTurnReason),
       );
-      return state.copyWith(
-        tokens: List<LudoToken>.unmodifiable(updatedTokens),
+      return interimState.copyWith(
         phase: TurnPhase.waitingForRoll,
-        rankings: List<int>.unmodifiable(updatedRankings),
-        statsByPlayer: List<PlayerStats>.unmodifiable(updatedStats),
         lastEvents: List<GameEvent>.unmodifiable(events),
       );
     }
 
-    final nextPlayer = _nextActivePlayerIndex(state, pIdx, updatedRankings);
-    return state.copyWith(
-      tokens: List<LudoToken>.unmodifiable(updatedTokens),
+    final nextPlayer =
+        _nextActivePlayerIndex(interimState, pIdx, updatedRankings);
+    return interimState.copyWith(
       activePlayerIndex: nextPlayer,
       phase: TurnPhase.waitingForRoll,
       consecutiveSixes: 0,
       turnNumber: state.turnNumber + 1,
-      rankings: List<int>.unmodifiable(updatedRankings),
-      statsByPlayer: List<PlayerStats>.unmodifiable(updatedStats),
       lastEvents: List<GameEvent>.unmodifiable(events),
     );
   }
@@ -445,6 +525,11 @@ class LudoEngine {
     List<int> finishedRankings,
   ) {
     final total = state.players.length;
+    if (state.modeConfig.isTeamMode) {
+      // In Team 2v2, ALL 4 seats stay active in rotation until a team finishes
+      // (a finished player plays their partner's remaining tokens!).
+      return (currentIndex + 1) % total;
+    }
     for (var offset = 1; offset <= total; offset++) {
       final candidate = (currentIndex + offset) % total;
       if (!finishedRankings.contains(candidate)) {
